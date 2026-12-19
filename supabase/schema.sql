@@ -678,6 +678,8 @@ revoke all on function ms_log(text,text,text,jsonb),ms_ensure_receivable(bigint)
 revoke all on function ms_read(text,jsonb),ms_ops(text,jsonb) from public;
 revoke all on function ms_mutate_b(text,jsonb),ms_read_b(text,jsonb),ms_ops_b(text,jsonb) from public,anon,authenticated;
 grant execute on function ms_read(text,jsonb),ms_ops(text,jsonb) to authenticated;
+-- No Supabase, anon recebe EXECUTE direto por privilégio padrão; as funções administrativas ficam só para usuários autenticados (e ainda checam o administrador).
+revoke all on function ms_read(text,jsonb),ms_ops(text,jsonb),ms_services(),ms_dashboard(text),ms_query(text,jsonb),ms_mutate(text,jsonb) from anon;
 
 revoke all on function ms_public_quote(uuid) from public;revoke all on function ms_respond_quote(uuid,text) from public;revoke all on function ms_services() from public;revoke all on function ms_dashboard(text) from public;revoke all on function ms_query(text,jsonb) from public;revoke all on function ms_mutate(text,jsonb) from public;grant execute on function ms_public_quote(uuid),ms_respond_quote(uuid,text) to anon,authenticated,service_role;grant execute on function ms_services(),ms_dashboard(text),ms_query(text,jsonb),ms_mutate(text,jsonb) to authenticated;
 
