@@ -1,5 +1,7 @@
 # MS AUTO DETAILS — GitHub Pages + Supabase
 
+> **Evolução 2026-12:** veículos, orçamentos com aprovação pelo link ou no painel, agenda, ordens de serviço, vistoria com fotos, documentos em PDF, contas a pagar e relatórios. Veja `ENTREGA-ETAPA-1.md` (o que mudou, como testar com `npm run homologacao` e como publicar com segurança).
+
 Gestão com login, clientes, serviços e preços, orçamento calculado e compartilhável, agenda, ganhos, despesas, estoque, custos por serviço e fotos. A interface usa preto, vermelho e branco.
 
 O **GitHub Pages hospeda o site estático**. **Supabase Auth, PostgreSQL e Storage guardam e protegem os dados**. Não é necessário HostGator, Vercel, servidor Node em produção ou chave secreta no site.
@@ -112,5 +114,6 @@ Os testes SQL usam PostgreSQL local em WebAssembly (PGlite), com Auth/Storage si
 - [Exportação estática do Next.js](https://nextjs.org/docs/app/guides/static-exports)
 - [Publicação com GitHub Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 - [Proteção de dados no Supabase](https://supabase.com/docs/guides/database/secure-data)
-#   m s - a u t o - d e t a i l s - - g e s t a o  
+#   m s - a u t o - d e t a i l s - - g e s t a o 
+ 
  

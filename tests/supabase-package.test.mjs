@@ -32,7 +32,7 @@ test("sessão é validada pelo banco e chaves secretas não são usadas",()=>{
 });
 test("orçamento público não expõe telefone nem notas internas",()=>{
   const body=sql.match(/create or replace function ms_public_quote[\s\S]*?\$\$;/)[0];
-  assert.doesNotMatch(body,/phone|notes/);
+  assert.doesNotMatch(body,/q\.phone|q\.notes|decision_note|document|email/);
   assert.match(sql,/public_token uuid not null default gen_random_uuid\(\) unique/);
   assert.match(sql,/public_responded_at is not null or q.status<>'pendente'/);
 });

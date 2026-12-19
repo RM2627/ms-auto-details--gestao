@@ -1,0 +1,137 @@
+"use client";
+import { useEffect, useState, type ReactNode } from "react";
+import { ArrowLeft, Printer } from "lucide-react";
+import { Brand } from "@/components/brand";
+import { PrivateImage } from "@/components/inspections";
+import { VehicleDiagram, damageLabel, regionLabel } from "@/components/vehicle-diagram";
+import { brl, dateBR, dateTimeBR, decisionLabel, errorMessage, hhmm, paymentLabels, plateLabel, read, vehicleName, workOrderLabel, type ClientRow, type InspectionDetail, type QuoteDetail, type Settings, type Vehicle, type WorkOrderDetail } from "@/lib/gestao";
+import { quoteLink, sitePath } from "@/lib/site-path";
+
+export type DocType = "orcamento" | "os" | "vistoria" | "comprovante";
+const titles: Record<DocType, string> = { orcamento: "Orçamento", os: "Ordem de serviço", vistoria: "Relatório de vistoria", comprovante: "Comprovante de conclusão" };
+const pad = (n: number | string) => String(n).padStart(4, "0");
+
+/* ------------------------- estrutura da folha ------------------------- */
+function Sheet({ settings, type, number, meta, children }: { settings: Settings; type: DocType; number: string; meta: ReactNode; children: ReactNode }) {
+  const contacts = [settings.phone, settings.email, settings.instagram].filter(Boolean).join("  ·  ");
+  return <article className="doc-sheet mx-auto bg-white text-[13px] leading-relaxed text-neutral-900 shadow-xl print:shadow-none">
+    <header className="doc-header relative overflow-hidden bg-neutral-950 px-8 pb-6 pt-7 text-white">
+      <div className="absolute inset-y-0 right-0 w-40 -skew-x-[18deg] translate-x-16 bg-[#d9000f]" aria-hidden />
+      <div className="absolute inset-y-0 right-0 w-2 bg-[#d9000f]" aria-hidden />
+      <div className="relative flex items-start justify-between gap-6">
+        <div><Brand name={settings.tradeName} size="md" /><p className="mt-2 max-w-sm text-[11px] text-neutral-400">{[settings.legalName, settings.document && `CNPJ/CPF ${settings.document}`].filter(Boolean).join(" · ")}</p></div>
+        <div className="relative pr-10 text-right"><p className="text-[11px] font-semibold uppercase tracking-[.25em] text-neutral-400">{titles[type]}</p><p className="mt-1 font-mono text-3xl font-bold tracking-tight">Nº {number}</p><div className="mt-1 text-[11px] text-neutral-300">{meta}</div></div>
+      </div>
+    </header>
+    <div className="h-1 bg-gradient-to-r from-[#d9000f] via-[#d9000f] to-neutral-950" />
+    <div className="space-y-6 px-8 py-7">{children}</div>
+    <footer className="doc-footer mt-auto border-t-2 border-neutral-950 px-8 py-4 text-[11px] text-neutral-500"><div className="flex flex-wrap justify-between gap-2"><span className="font-semibold text-neutral-800">{settings.tradeName}</span><span>{contacts}</span></div>{settings.address && <p className="mt-0.5">{settings.address}</p>}</footer>
+  </article>;
+}
+function H({ children }: { children: ReactNode }) { return <h2 className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.2em] text-neutral-500"><span className="h-3 w-1 bg-[#d9000f]" />{children}</h2>; }
+function Box({ label, children }: { label: string; children: ReactNode }) { return <div className="rounded-lg border border-neutral-200 p-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-400">{label}</p><div className="mt-0.5">{children}</div></div>; }
+function Parties({ client, vehicle, name, phone }: { client: ClientRow | null; vehicle: Vehicle | null; name: string; phone: string }) {
+  return <div className="grid grid-cols-2 gap-3">
+    <Box label="Cliente"><p className="text-base font-semibold">{client?.name || name}</p><p className="text-neutral-600">{[client?.phone || phone, client?.email].filter(Boolean).join(" · ") || "—"}</p>{client?.document && <p className="text-neutral-600">CPF/CNPJ {client.document}</p>}</Box>
+    <Box label="Veículo">{vehicle ? <><p className="text-base font-semibold">{vehicleName(vehicle)}</p><p className="text-neutral-600">{[vehicle.plate && `Placa ${plateLabel(vehicle.plate)}`, vehicle.color].filter(Boolean).join(" · ") || "—"}</p></> : <p className="text-neutral-500">Serviço sem veículo vinculado</p>}</Box>
+  </div>;
+}
+function Signatures({ left, right }: { left: string; right: string }) {
+  return <div className="doc-avoid grid grid-cols-2 gap-10 pt-10">{[left, right].map((l) => <div key={l} className="text-center"><div className="border-t border-neutral-400 pt-1.5 text-[11px] text-neutral-500">{l}</div></div>)}</div>;
+}
+type Item = { description: string; details?: string; quantity: number; unitPriceCents: number };
+function ItemsTable({ items }: { items: Item[] }) {
+  return <table className="w-full border-collapse"><thead><tr className="border-b-2 border-neutral-950 text-left text-[10px] uppercase tracking-wider text-neutral-500"><th className="py-2 pr-3 font-semibold">Serviço</th><th className="w-14 py-2 text-center font-semibold">Qtd.</th><th className="w-28 py-2 text-right font-semibold">Unitário</th><th className="w-28 py-2 text-right font-semibold">Total</th></tr></thead>
+    <tbody>{items.map((item, i) => <tr key={i} className="doc-avoid border-b border-neutral-200 align-top"><td className="py-2.5 pr-3"><p className="font-semibold">{item.description}</p>{item.details && <p className="mt-0.5 text-[12px] text-neutral-500">{item.details}</p>}</td><td className="py-2.5 text-center tabular-nums">{item.quantity}</td><td className="py-2.5 text-right tabular-nums">{brl(item.unitPriceCents)}</td><td className="py-2.5 text-right font-semibold tabular-nums">{brl(item.quantity * item.unitPriceCents)}</td></tr>)}</tbody></table>;
+}
+
+/* ------------------------------ orçamento ------------------------------ */
+function QuoteDoc({ d }: { d: QuoteDetail }) {
+  const q = d.quote, c = q.calculation, terms = q.terms || d.settings.quoteTerms;
+  const items: Item[] = c?.items ?? [{ description: q.service, quantity: 1, unitPriceCents: q.amountCents }];
+  const link = typeof window !== "undefined" ? quoteLink(q.publicToken, window.location.origin) : "";
+  return <Sheet settings={d.settings} type="orcamento" number={pad(q.id)} meta={<><p>Emitido em {dateBR(q.date)}</p>{q.validUntil && <p className="font-semibold text-white">Válido até {dateBR(q.validUntil)}</p>}</>}>
+    <Parties client={d.client} vehicle={d.vehicle} name={q.client} phone={q.phone} />
+    <section><H>Serviços propostos</H><ItemsTable items={items} /></section>
+    <section className="doc-avoid flex justify-end"><dl className="w-72 space-y-1.5">
+      {c && <><div className="flex justify-between"><dt className="text-neutral-500">Subtotal dos serviços</dt><dd className="tabular-nums">{brl(c.subtotalCents)}</dd></div>
+        {c.travelCents > 0 && <div className="flex justify-between"><dt className="text-neutral-500">Deslocamento</dt><dd className="tabular-nums">{brl(c.travelCents)}</dd></div>}
+        {c.extraCents > 0 && <div className="flex justify-between"><dt className="text-neutral-500">Adicionais</dt><dd className="tabular-nums">{brl(c.extraCents)}</dd></div>}
+        {c.discountCents > 0 && <div className="flex justify-between text-emerald-700"><dt>Desconto{c.discount.type === "percent" ? ` (${(c.discount.value / 100).toLocaleString("pt-BR")}%)` : ""}</dt><dd className="tabular-nums">− {brl(c.discountCents)}</dd></div>}</>}
+      <div className="mt-2 flex items-center justify-between rounded-lg bg-neutral-950 px-4 py-3 text-white"><dt className="text-[11px] font-semibold uppercase tracking-wider">Total</dt><dd className="text-2xl font-bold tabular-nums">{brl(q.amountCents)}</dd></div>
+    </dl></section>
+    {terms && <section className="doc-avoid"><H>Condições</H><p className="whitespace-pre-wrap text-neutral-700">{terms}</p></section>}
+    <section className="doc-avoid rounded-lg border-2 border-dashed border-neutral-300 p-4">
+      {q.status === "pendente" ? <><p className="font-semibold">Para aprovar ou recusar</p><p className="text-neutral-600">Responda pelo link enviado pela {d.settings.tradeName} ou diretamente com nossa equipe.</p>{link && <p className="mt-1 break-all font-mono text-[11px] text-neutral-500">{link}</p>}</>
+        : <><p className="font-semibold">{q.status === "aprovado" ? "Orçamento aprovado" : "Orçamento recusado"}</p><p className="text-neutral-600">{decisionLabel(q.decisionSource, q.decidedAt)}.</p></>}
+    </section>
+  </Sheet>;
+}
+
+/* --------------------------- ordem de serviço --------------------------- */
+function InspectionSummary({ inspection }: { inspection: NonNullable<WorkOrderDetail["inspection"]> | (InspectionDetail["inspection"] & { marks: InspectionDetail["marks"] }) }) {
+  const counts = inspection.marks.reduce<Record<string, number>>((a, m) => ({ ...a, [m.region]: (a[m.region] || 0) + 1 }), {});
+  return <div className="doc-avoid grid grid-cols-[180px_1fr] gap-5">
+    <VehicleDiagram counts={counts} compact />
+    <div>{inspection.marks.length ? <table className="w-full"><tbody>{inspection.marks.map((m, i) => <tr key={m.id} className="border-b border-neutral-200 align-top"><td className="w-6 py-1.5 font-mono text-[11px] text-neutral-400">{i + 1}</td><td className="py-1.5 pr-2 font-semibold">{regionLabel(m.region)}</td><td className="py-1.5 pr-2">{damageLabel(m.kind)}</td><td className="py-1.5 text-neutral-600">{m.notes}</td></tr>)}</tbody></table> : <p className="text-neutral-500">Nenhuma avaria registrada na vistoria.</p>}
+      <p className="mt-3 text-[12px] text-neutral-600">{[inspection.odometerKm != null && `Quilometragem: ${inspection.odometerKm.toLocaleString("pt-BR")} km`, inspection.fuelLevel && `Combustível: ${inspection.fuelLevel}`].filter(Boolean).join(" · ")}</p>
+      {inspection.generalNotes && <p className="mt-1 text-[12px]"><strong>Observações:</strong> {inspection.generalNotes}</p>}
+      {inspection.belongings && <p className="mt-1 text-[12px]"><strong>Pertences no veículo:</strong> {inspection.belongings}</p>}
+    </div>
+  </div>;
+}
+
+function WorkOrderDoc({ d, receipt }: { d: WorkOrderDetail; receipt: boolean }) {
+  const w = d.workOrder, a = d.appointment;
+  const items: Item[] = d.quote?.calculation?.items ?? [{ description: a.service, quantity: 1, unitPriceCents: a.amountCents }];
+  const notes = d.events.filter((e) => ["observacao", "ocorrencia", "reclamacao", "garantia"].includes(e.action)).reverse();
+  const steps: [string, string | null][] = [["Agendado", `${dateBR(a.date)} ${hhmm(a.time)}`], ["Recebido", w.receivedAt], ["Início", w.startedAt], ["Conclusão", w.finishedAt], ["Entrega", w.deliveredAt]];
+  if (receipt) return <Sheet settings={d.settings} type="comprovante" number={pad(w.number)} meta={<p>Referente à OS nº {pad(w.number)}</p>}>
+    <Parties client={d.client} vehicle={d.vehicle} name={a.client} phone={a.phone} />
+    <section><H>Serviços realizados</H><ItemsTable items={items} /><p className="mt-3 text-right text-base">Valor total: <strong className="tabular-nums">{brl(a.amountCents)}</strong></p></section>
+    <div className="grid grid-cols-3 gap-3"><Box label="Concluído em"><p className="font-semibold">{w.finishedAt ? dateTimeBR(w.finishedAt) : dateBR(a.completedDate)}</p></Box><Box label="Entregue em"><p className="font-semibold">{w.deliveredAt ? dateTimeBR(w.deliveredAt) : "—"}</p></Box><Box label="Pagamento"><p className="font-semibold">{d.income?.status === "recebido" ? `Recebido · ${paymentLabels[d.income.paymentMethod] ?? d.income.paymentMethod}` : d.income?.status === "pendente" ? "Em aberto" : "—"}</p></Box></div>
+    {d.settings.warrantyTerms && <section className="doc-avoid"><H>Garantia</H><p className="whitespace-pre-wrap text-neutral-700">{d.settings.warrantyTerms}</p></section>}
+    <p className="text-neutral-600">Declaro que recebi o veículo com os serviços acima concluídos.</p>
+    <Signatures left="Cliente" right={d.settings.tradeName} />
+  </Sheet>;
+  return <Sheet settings={d.settings} type="os" number={pad(w.number)} meta={<><p>{workOrderLabel(w.status)}</p>{a.quoteId && <p>Orçamento nº {pad(a.quoteId)}</p>}</>}>
+    <Parties client={d.client} vehicle={d.vehicle} name={a.client} phone={a.phone} />
+    <div className="grid grid-cols-5 gap-2">{steps.map(([label, value]) => <Box key={label} label={label}><p className="font-semibold">{value ? (value.includes("T") ? dateTimeBR(value) : value) : "—"}</p></Box>)}</div>
+    <div className="grid grid-cols-2 gap-3"><Box label="Responsável"><p className="font-semibold">{w.responsible || "—"}</p></Box><Box label="Local">{a.location || "—"}</Box></div>
+    <section><H>Serviços contratados</H><ItemsTable items={items} /><p className="mt-2 text-right">Total: <strong className="tabular-nums">{brl(a.amountCents)}</strong>{d.income && <span className="text-neutral-500"> · {d.income.status === "recebido" ? "pago" : d.income.status === "pendente" ? "a receber" : "cancelado"}</span>}</p></section>
+    <section className="doc-avoid"><H>Checklist de execução</H><ul className="grid grid-cols-2 gap-x-6 gap-y-1">{w.checklist.map((c, i) => <li key={i} className="flex items-start gap-2"><span className={`mt-0.5 inline-grid size-3.5 shrink-0 place-items-center border border-neutral-500 text-[10px] leading-none ${c.done ? "bg-neutral-950 text-white" : ""}`}>{c.done ? "✓" : ""}</span>{c.label}</li>)}</ul></section>
+    {d.inspection && <section><H>Vistoria de entrada · {dateTimeBR(d.inspection.inspectedAt)}</H><InspectionSummary inspection={d.inspection} /></section>}
+    {(w.conditionNotes || notes.length > 0) && <section className="doc-avoid"><H>Observações e ocorrências</H>{w.conditionNotes && <p className="whitespace-pre-wrap">{w.conditionNotes}</p>}<ul className="mt-1 space-y-1">{notes.map((e) => <li key={e.id}><span className="text-neutral-500">{dateTimeBR(e.at)}</span> — {String((e.details as { texto?: string }).texto ?? "")}</li>)}</ul></section>}
+    <Signatures left="Cliente — entrega do veículo" right="Responsável — MS" />
+  </Sheet>;
+}
+
+/* ------------------------------- vistoria ------------------------------- */
+function InspectionDoc({ d }: { d: InspectionDetail }) {
+  return <Sheet settings={d.settings} type="vistoria" number={pad(d.inspection.id)} meta={<p>{dateTimeBR(d.inspection.inspectedAt)}</p>}>
+    <Parties client={d.client} vehicle={d.vehicle} name={d.client.name} phone={d.client.phone} />
+    <section><H>Estado do veículo na entrada</H><InspectionSummary inspection={{ ...d.inspection, marks: d.marks }} /></section>
+    {d.photos.length > 0 && <section><H>Registro fotográfico · {d.photos.length} foto(s)</H><div className="grid grid-cols-3 gap-3">{d.photos.map((p, i) => <figure key={p.id} className="doc-avoid"><PrivateImage id={p.id} alt={regionLabel(p.region || "geral")} className="aspect-[4/3] w-full rounded border border-neutral-200" /><figcaption className="mt-1 text-[11px] text-neutral-600"><span className="font-mono text-neutral-400">{i + 1}.</span> {regionLabel(p.region || "geral")}{p.caption ? ` — ${p.caption}` : ""}</figcaption></figure>)}</div></section>}
+    <p className="text-[12px] text-neutral-600">As condições acima foram registradas antes do início do serviço e conferidas com o cliente.</p>
+    <Signatures left="Cliente" right="Vistoriador — MS" />
+  </Sheet>;
+}
+
+/* --------------------------------- página --------------------------------- */
+export function DocumentPage() {
+  const [state, setState] = useState<{ type: DocType; data: unknown } | null>(null), [error, setError] = useState("");
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search), type = params.get("tipo") as DocType, id = Number(params.get("id"));
+    if (!titles[type] || !Number.isInteger(id) || id <= 0) { setTimeout(() => setError("Documento inválido."), 0); return; }
+    const action = type === "orcamento" ? "quote" : type === "vistoria" ? "inspection" : "work_order";
+    read(action, { id }).then((data) => { if (!data) throw new Error("Este atendimento ainda não tem ordem de serviço."); setState({ type, data }); document.title = `${titles[type]} ${pad(id)} — MS AUTO DETAILS`; }).catch((e) => setError(errorMessage(e)));
+  }, []);
+  return <main className="min-h-screen bg-neutral-200 py-6 print:bg-white print:py-0">
+    <div className="doc-toolbar mx-auto mb-4 flex max-w-[210mm] flex-wrap items-center justify-between gap-2 px-3 print:hidden">
+      <a href={sitePath("/")} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-sm font-medium shadow-sm"><ArrowLeft className="size-4" />Voltar à gestão</a>
+      <div className="flex items-center gap-2"><p className="hidden text-xs text-neutral-600 sm:block">No celular: Imprimir → “Salvar como PDF”, depois compartilhe o arquivo.</p><button type="button" onClick={() => window.print()} disabled={!state} className="inline-flex items-center gap-1.5 rounded-lg bg-[#d9000f] px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50"><Printer className="size-4" />Salvar PDF / Imprimir</button></div>
+    </div>
+    {error ? <p role="alert" className="mx-auto max-w-lg rounded-xl bg-white p-6 text-center text-red-700">{error}</p> : !state ? <p role="status" className="text-center text-neutral-600">Preparando documento…</p> :
+      state.type === "orcamento" ? <QuoteDoc d={state.data as QuoteDetail} /> : state.type === "vistoria" ? <InspectionDoc d={state.data as InspectionDetail} /> : <WorkOrderDoc d={state.data as WorkOrderDetail} receipt={state.type === "comprovante"} />}
+  </main>;
+}

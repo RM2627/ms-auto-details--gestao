@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export type Service = { id: number; name: string; category: string; priceCents: number | null };
+export type Service = { id: number; name: string; category: string; priceCents: number | null; description?: string; estimatedMinutes?: number | null; active?: boolean; notes?: string };
 
 export const initialServiceCategories = [
   { name: "Lavagem e estética automotiva", services: ["Lavagem externa", "Limpeza interna", "Lavagem completa", "Lavagem detalhada", "Proteção e acabamento", "Higienização de bancos automotivos", "Revitalização de faróis"] },

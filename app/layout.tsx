@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { sitePath } from "@/lib/site-path";
+import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
   title: "MS AUTO DETAILS — Gestão",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
-  description: "Ganhos, despesas, agenda e orçamentos da MS AUTO DETAILS em um só lugar.",
+  description: "Clientes, veículos, orçamentos, agenda, ordens de serviço, vistorias e financeiro da MS AUTO DETAILS em um só lugar.",
   openGraph: {
     title: "MS AUTO DETAILS — Gestão",
     description: "Gestão do negócio em um só lugar.",
@@ -20,8 +21,9 @@ export const metadata: Metadata = {
     images: [sitePath("/og.png")],
   },
   icons: {
-    icon: sitePath("/favicon.svg"),
-    shortcut: sitePath("/favicon.svg"),
+    icon: sitePath("/marca/icone-64.png"),
+    shortcut: sitePath("/marca/icone-64.png"),
+    apple: sitePath("/apple-touch-icon.png"),
   },
 };
 
@@ -32,7 +34,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-BR">
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">{children}<Toaster position="top-center" richColors closeButton /></body>
     </html>
   );
 }

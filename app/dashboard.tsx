@@ -1,29 +1,36 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- logotipo estático em site exportado */
 
 import { FormEvent, useEffect, useState } from "react";
 import {
-  ArrowDownRight, ArrowUpRight, Banknote, CalendarDays, CalendarPlus, Check,
-  ChevronRight, CircleDollarSign, ClipboardList, Clock3, FileText,
-  LayoutDashboard, LoaderCircle, LogOut, MapPin, Menu, Plus, ReceiptText, RefreshCw,
-  Search, Tags, Trash2, TrendingUp, Users, Package, WalletCards, X, type LucideIcon,
+  CalendarDays, CalendarPlus, Check,
+  CircleDollarSign, ClipboardList, FileText,
+  LayoutDashboard, LoaderCircle, LogOut, MapPin, Menu, MoreHorizontal, Plus, ReceiptText, RefreshCw,
+  ScanSearch, Search, Settings2, Tags, Trash2, TrendingUp, Users, Package, WalletCards, Wrench, X, type LucideIcon,
 } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ClientsView } from "@/components/clients";
+import { GestaoProvider } from "@/components/gestao-context";
+import { OverviewView } from "@/components/overview";
+import { QuotesView } from "@/components/quotes";
+import { AgendaView } from "@/components/agenda";
+import { WorkOrdersView } from "@/components/work-orders-view";
+import { InspectionsView } from "@/components/inspections";
+import { FinanceView } from "@/components/finance";
+import { SettingsView } from "@/components/settings";
 import { ProductsView } from "@/components/products";
 import { ProfitsView } from "@/components/profits";
 import { WorkOrderButton } from "@/components/work-orders";
 import { AppointmentCalendar } from "@/components/appointment-calendar";
 import { OperationsContext, opsGet, useOperations } from "@/components/operations-shared";
-import { receivedAmount, remainingAmount, type Client, type Product, type FinancialSummary } from "@/lib/operations";
+import { receivedAmount, remainingAmount, type Client, type Product } from "@/lib/operations";
 import { QuoteBreakdown, QuoteCalculator } from "@/components/quote-calculator";
 import { QuoteShareButton } from "@/components/quote-share";
 import { loadServiceCatalog, ServiceCatalog } from "@/components/service-catalog";
@@ -35,20 +42,23 @@ import { apiFetch } from "@/lib/api-client";
 import { signOut } from "@/lib/api-client";
 import { sitePath } from "@/lib/site-path";
 
-type View = "overview" | "services" | "clients" | "products" | "profits" | ResourceName;
+type View = "overview" | "agenda" | "workorders" | "inspections" | "finance" | "settings" | "services" | "clients" | "products" | "profits" | ResourceName;
 
 const emptyData: DashboardData = { incomes: [], expenses: [], appointments: [], quotes: [] };
 
-const navItems: { id: View; label: string; shortLabel: string; icon: LucideIcon; mobileShortcut?: boolean }[] = [
-  { id: "overview", label: "Visão geral", shortLabel: "Início", icon: LayoutDashboard, mobileShortcut: true },
-  { id: "incomes", label: "Ganhos", shortLabel: "Ganhos", icon: CircleDollarSign, mobileShortcut: true },
-  { id: "expenses", label: "Despesas", shortLabel: "Despesas", icon: ReceiptText },
-  { id: "appointments", label: "Agenda", shortLabel: "Agenda", icon: CalendarDays, mobileShortcut: true },
-  { id: "quotes", label: "Orçamentos", shortLabel: "Orçam.", icon: FileText, mobileShortcut: true },
-  { id: "services", label: "Serviços", shortLabel: "Serviços", icon: Tags },
-  { id: "clients", label: "Clientes", shortLabel: "Clientes", icon: Users },
-  { id: "products", label: "Produtos e estoque", shortLabel: "Estoque", icon: Package },
-  { id: "profits", label: "Lucro por serviço", shortLabel: "Lucro", icon: TrendingUp },
+const navItems: { id: View; label: string; shortLabel: string; icon: LucideIcon; mobileShortcut?: boolean; group: string }[] = [
+  { id: "overview", label: "Painel", shortLabel: "Início", icon: LayoutDashboard, mobileShortcut: true, group: "" },
+  { id: "agenda", label: "Agenda", shortLabel: "Agenda", icon: CalendarDays, mobileShortcut: true, group: "Operação" },
+  { id: "quotes", label: "Orçamentos", shortLabel: "Orçam.", icon: FileText, mobileShortcut: true, group: "Operação" },
+  { id: "workorders", label: "Ordens de serviço", shortLabel: "OS", icon: Wrench, mobileShortcut: true, group: "Operação" },
+  { id: "inspections", label: "Vistorias", shortLabel: "Vistorias", icon: ScanSearch, group: "Operação" },
+  { id: "clients", label: "Clientes e veículos", shortLabel: "Clientes", icon: Users, group: "Cadastros" },
+  { id: "services", label: "Catálogo de serviços", shortLabel: "Serviços", icon: Tags, group: "Cadastros" },
+  { id: "products", label: "Produtos e estoque", shortLabel: "Estoque", icon: Package, group: "Cadastros" },
+  { id: "finance", label: "Relatórios e contas", shortLabel: "Financeiro", icon: TrendingUp, group: "Financeiro" },
+  { id: "incomes", label: "Ganhos", shortLabel: "Ganhos", icon: CircleDollarSign, group: "Financeiro" },
+  { id: "expenses", label: "Despesas", shortLabel: "Despesas", icon: ReceiptText, group: "Financeiro" },
+  { id: "settings", label: "Configurações", shortLabel: "Config.", icon: Settings2, group: "Empresa" },
 ];
 
 const labels: Record<ResourceName, { singular: string; plural: string; action: string }> = {
@@ -58,10 +68,6 @@ const labels: Record<ResourceName, { singular: string; plural: string; action: s
   quotes: { singular: "orçamento", plural: "Orçamentos", action: "Novo orçamento" },
 };
 
-const chartConfig = {
-  ganhos: { label: "Ganhos", color: "#171717" },
-  despesas: { label: "Despesas", color: "#d9000f" },
-} satisfies ChartConfig;
 
 function localDate() {
   const now = new Date();
@@ -85,7 +91,7 @@ function moneyToCents(value: string) {
 function initialForm(resource: ResourceName) {
   const common = { date: localDate(), amount: "", notes: "" };
   if (resource === "incomes") return { ...common, client: "", service: "", paymentMethod: "pix", status: "recebido" };
-  if (resource === "expenses") return { ...common, description: "", category: "Produtos", paymentMethod: "pix" };
+  if (resource === "expenses") return { ...common, description: "", category: "Produtos", paymentMethod: "pix", status: "pago", supplier: "" };
   if (resource === "appointments") return { ...common, time: "08:00", durationMinutes: "60", client: "", phone: "", location: "", service: "" };
   return { ...common, validUntil: "", client: "", phone: "", service: "" };
 }
@@ -155,6 +161,8 @@ function RecordDialog({ resource, open, onOpenChange, onCreated, services, catal
           <div className="grid gap-4 sm:grid-cols-2">
             <Field id="category" label="Categoria"><select id="category" className={selectClass} value={form.category} onChange={(e) => set("category", e.target.value)}><option>Produtos</option><option>Equipamentos</option><option>Combustível</option><option>Marketing</option><option>Manutenção</option><option>Ajuda de custo</option><option>Outros</option></select></Field>
             <Field id="expense-payment" label="Forma de pagamento"><select id="expense-payment" className={selectClass} value={form.paymentMethod} onChange={(e) => set("paymentMethod", e.target.value)}><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="cartao">Cartão</option><option value="transferencia">Transferência</option></select></Field>
+            <Field id="expense-status" label="Situação"><select id="expense-status" className={selectClass} value={form.status} onChange={(e) => set("status", e.target.value)}><option value="pago">Já paga</option><option value="pendente">A pagar (conta futura)</option></select></Field>
+            <Field id="expense-supplier" label="Fornecedor (opcional)"><Input id="expense-supplier" maxLength={200} value={form.supplier} onChange={(e) => set("supplier", e.target.value)} /></Field>
           </div>
         </> : <>
           <Field id="saved-client" label="Cliente cadastrado (opcional)"><NativeSelect id="saved-client" value={form.clientId} onChange={(e) => { const selected = clients.find((c) => c.id === Number(e.target.value)); setForm((previous) => ({ ...previous, clientId: e.target.value, ...(selected ? { client: selected.name, phone: selected.phone, location: selected.address } : {}) })); }}><NativeSelectOption value="">Preencher manualmente</NativeSelectOption>{clients.map((client) => <NativeSelectOption key={client.id} value={client.id}>{client.name} · {client.phone}</NativeSelectOption>)}</NativeSelect></Field>
@@ -167,7 +175,7 @@ function RecordDialog({ resource, open, onOpenChange, onCreated, services, catal
 
         <div className={`grid gap-4 ${resource === "quotes" ? "" : "sm:grid-cols-2"}`}>
           {resource !== "quotes" && <Field id="amount" label="Valor (R$)"><Input id="amount" required inputMode="decimal" value={form.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" /></Field>}
-          <Field id="date" label={resource === "appointments" ? "Data do serviço" : "Data"}><Input id="date" required type="date" value={form.date} onChange={(e) => set("date", e.target.value)} /></Field>
+          <Field id="date" label={resource === "appointments" ? "Data do serviço" : resource === "expenses" && form.status === "pendente" ? "Vencimento" : "Data"}><Input id="date" required type="date" value={form.date} onChange={(e) => set("date", e.target.value)} /></Field>
         </div>
 
         {resource === "incomes" && <div className="grid gap-4 sm:grid-cols-2">
@@ -189,43 +197,6 @@ function RecordDialog({ resource, open, onOpenChange, onCreated, services, catal
       </form>
     </DialogContent>
   </Dialog>;
-}
-
-function SummaryCard({ label, value, detail, icon: Icon, tone = "neutral" }: { label: string; value: string; detail: string; icon: LucideIcon; tone?: "neutral" | "green" | "stone" | "red" }) {
-  const tones = { neutral: "bg-neutral-100 text-neutral-700", green: "bg-emerald-100 text-emerald-700", stone: "bg-neutral-200 text-neutral-700", red: "bg-red-100 text-red-700" };
-  return <Card className="gap-4 border-neutral-200 bg-white py-5 shadow-[0_8px_30px_rgba(0,0,0,0.04)]"><CardHeader className="flex flex-row items-center justify-between px-5"><CardDescription className="font-medium text-neutral-500">{label}</CardDescription><span className={`grid size-9 place-items-center rounded-xl ${tones[tone]}`}><Icon className="size-4" /></span></CardHeader><CardContent className="px-5"><p className="text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl">{value}</p><p className="mt-1 text-xs text-neutral-500">{detail}</p></CardContent></Card>;
-}
-
-function Overview({ data, month, setMonth, onOpen }: { data: DashboardData; month: string; setMonth: (value: string) => void; onOpen: (resource: ResourceName) => void }) {
-  const [financial, setFinancial] = useState<FinancialSummary | null>(null), [financialError, setFinancialError] = useState("");
-  useEffect(() => { let active = true; opsGet<FinancialSummary>(`action=financial&month=${month}`).then((value) => { if (active) { setFinancial(value); setFinancialError(""); } }).catch((error) => { if (active) { setFinancial(null); setFinancialError(error instanceof Error ? error.message : "Não foi possível carregar os totais."); } }); return () => { active = false; }; }, [data, month]);
-  const received = financial?.receivedCents ?? 0, pending = financial?.pendingCents ?? 0, spent = financial?.spentCents ?? 0;
-  const balance = received - spent;
-  const today = localDate();
-  const upcoming = data.appointments.filter((item) => item.date >= today && item.status === "agendado").sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)).slice(0, 4);
-  const openQuotes = data.quotes.filter((item) => item.status === "pendente").length;
-
-  const chartData = financial?.chart ?? [];
-
-  return <div className="space-y-6">
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><p className="mb-1 text-sm font-medium text-red-700">Painel da empresa</p><h1 className="text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl">Visão geral da MS</h1><p className="mt-1 text-sm text-neutral-500">O que entrou, saiu e está marcado.</p></div><Input aria-label="Selecionar mês" type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-full bg-white sm:w-44" /></div>
-    {financialError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{financialError}</p>}
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><SummaryCard label="Ganhos recebidos" value={financial ? brl(received) : "—"} detail={`${financial?.receivedCount ?? 0} pagamento(s) à vista no mês`} icon={ArrowUpRight} tone="green" /><SummaryCard label="A receber" value={financial ? brl(pending) : "—"} detail="Valor integral dos serviços pendentes" icon={Clock3} tone="neutral" /><SummaryCard label="Despesas" value={financial ? brl(spent) : "—"} detail={`${financial?.expenseCount ?? 0} saída(s) no mês`} icon={ArrowDownRight} tone="red" /><SummaryCard label="Saldo do mês" value={financial ? brl(balance) : "—"} detail="Recebidos menos despesas, sem repetir consumo" icon={Banknote} tone={balance >= 0 ? "stone" : "red"} /></div>
-    <div className="grid gap-5 xl:grid-cols-[1.35fr_.65fr]">
-      <Card className="border-neutral-200 bg-white shadow-none"><CardHeader><CardTitle>Evolução financeira</CardTitle><CardDescription>Ganhos recebidos e despesas nos últimos 6 meses</CardDescription></CardHeader><CardContent><ChartContainer config={chartConfig} className="h-[260px] w-full aspect-auto"><BarChart data={chartData} margin={{ left: -18, right: 4, top: 8 }}><CartesianGrid vertical={false} strokeDasharray="3 3" /><XAxis dataKey="month" tickLine={false} axisLine={false} /><ChartTooltip cursor={false} content={<ChartTooltipContent formatter={(value, name) => <><span className="text-muted-foreground">{chartConfig[name as keyof typeof chartConfig]?.label}</span><span className="ml-auto font-mono font-medium">{brl(Number(value) * 100)}</span></>} />} /><Bar dataKey="ganhos" fill="var(--color-ganhos)" radius={[5, 5, 0, 0]} /><Bar dataKey="despesas" fill="var(--color-despesas)" radius={[5, 5, 0, 0]} /></BarChart></ChartContainer></CardContent></Card>
-      <Card className="border-neutral-200 bg-neutral-950 text-white shadow-none"><CardHeader><CardTitle className="text-white">Ações rápidas</CardTitle><CardDescription className="text-neutral-400">Registre sem perder tempo</CardDescription></CardHeader><CardContent className="grid gap-2">
-        <QuickAction icon={CircleDollarSign} label="Adicionar ganho" tone="text-emerald-300 bg-emerald-400/15" onClick={() => onOpen("incomes")} />
-        <QuickAction icon={CalendarPlus} label="Agendar serviço" tone="text-red-300 bg-red-400/15" onClick={() => onOpen("appointments")} />
-        <QuickAction icon={FileText} label="Calcular orçamento" tone="text-red-300 bg-red-400/15" onClick={() => onOpen("quotes")} />
-        <div className="mt-3 rounded-xl border border-red-400/20 bg-red-400/10 p-3"><p className="text-xs text-red-200">Orçamentos aguardando resposta</p><p className="mt-1 text-2xl font-bold text-red-300">{openQuotes}</p></div>
-      </CardContent></Card>
-    </div>
-    <Card className="border-neutral-200 bg-white shadow-none"><CardHeader><CardTitle>Próximos serviços</CardTitle><CardDescription>Sua agenda a partir de hoje</CardDescription></CardHeader><CardContent>{upcoming.length === 0 ? <div className="rounded-xl bg-neutral-50 p-5 text-center text-sm text-neutral-500">Nenhum serviço agendado. <button onClick={() => onOpen("appointments")} className="font-semibold text-red-700 hover:underline">Adicionar agendamento</button></div> : <div className="grid gap-3 md:grid-cols-2">{upcoming.map((item) => <div key={item.id} className="flex gap-3 rounded-xl border border-neutral-200 p-4"><div className="min-w-14 rounded-lg bg-red-50 px-2 py-2 text-center"><p className="text-xs font-bold uppercase text-red-700">{new Date(`${item.date}T12:00:00`).toLocaleDateString("pt-BR", { month: "short" }).replace(".", "")}</p><p className="text-xl font-bold text-neutral-950">{item.date.slice(-2)}</p></div><div className="min-w-0 flex-1"><div className="flex items-start justify-between gap-2"><p className="truncate font-semibold text-neutral-900">{item.client}</p><span className="text-xs font-semibold text-neutral-500">{item.time}</span></div><p className="mt-1 truncate text-sm text-neutral-500">{item.service}</p>{item.location && <p className="mt-2 flex items-center gap-1 truncate text-xs text-neutral-400"><MapPin className="size-3" />{item.location}</p>}</div></div>)}</div>}</CardContent></Card>
-  </div>;
-}
-
-function QuickAction({ icon: Icon, label, tone, onClick }: { icon: LucideIcon; label: string; tone: string; onClick: () => void }) {
-  return <button onClick={onClick} className="group flex items-center gap-3 rounded-xl bg-white/7 p-3 text-left transition hover:bg-white/12"><span className={`grid size-9 place-items-center rounded-lg ${tone}`}><Icon className="size-4" /></span><span className="flex-1 text-sm font-medium">{label}</span><ChevronRight className="size-4 text-neutral-500 transition group-hover:translate-x-0.5" /></button>;
 }
 
 function Actions({ resource, record, onChanged, onDelete }: { resource: ResourceName; record: Income | Expense | Appointment | Quote; onChanged: () => Promise<void>; onDelete: (resource: ResourceName, id: number) => void }) {
@@ -270,7 +241,7 @@ function RecordCard({ resource, record, onChanged, onDelete }: { resource: Resou
   }
   if (resource === "expenses") {
     const item = record as Expense;
-    return <Card className="gap-3 border-neutral-200 bg-white py-4 shadow-none"><CardContent className="grid gap-4 px-4 sm:grid-cols-[1fr_auto] sm:items-center"><div className="flex min-w-0 gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-red-50 text-red-700"><ReceiptText className="size-4" /></span><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-neutral-900">{item.description}</p><Badge variant="secondary" className="bg-neutral-100 text-neutral-600">{item.category}</Badge></div><p className="mt-1 text-sm text-neutral-500">{dateLabel(item.date)} · <span className="capitalize">{item.paymentMethod}</span></p></div></div><div className="flex items-center justify-between gap-4 sm:justify-end"><p className="text-lg font-bold text-red-700">− {brl(item.amountCents)}</p>{actions}</div></CardContent></Card>;
+    return <Card className="gap-3 border-neutral-200 bg-white py-4 shadow-none"><CardContent className="grid gap-4 px-4 sm:grid-cols-[1fr_auto] sm:items-center"><div className="flex min-w-0 gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-red-50 text-red-700"><ReceiptText className="size-4" /></span><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-neutral-900">{item.description}</p><Badge variant="secondary" className="bg-neutral-100 text-neutral-600">{item.category}</Badge>{item.status === "pendente" && <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800">A pagar · vence {dateLabel(item.date)}</Badge>}</div><p className="mt-1 text-sm text-neutral-500">{dateLabel(item.date)} · <span className="capitalize">{item.paymentMethod}</span></p></div></div><div className="flex items-center justify-between gap-4 sm:justify-end"><p className="text-lg font-bold text-red-700">− {brl(item.amountCents)}</p>{actions}</div></CardContent></Card>;
   }
   if (resource === "appointments") {
     const item = record as Appointment;
@@ -300,7 +271,13 @@ export function Dashboard() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [presetDate, setPresetDate] = useState<string>();
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [month, setMonth] = useState(localDate().slice(0, 7));
+  const [params, setParams] = useState<Record<string, string | number>>({});
+  const [revision, setRevision] = useState(0);
+  function navigate(next: string, nextParams: Record<string, string | number> = {}) {
+    setView(next as View); setParams(nextParams); setMobileMenu(false);
+    if (typeof window !== "undefined") window.scrollTo({ top: 0 });
+  }
+  function bump() { setRevision((r) => r + 1); void loadData(); }
 
   async function reloadServices() {
     setCatalogLoading(true); setCatalogError("");
@@ -361,28 +338,30 @@ export function Dashboard() {
 
   const currentLabel = navItems.find((item) => item.id === view)?.label;
 
-  return <OperationsContext.Provider value={{ ...operations, data, onChanged: loadData }}><div className="min-h-screen bg-[#f5f5f5] text-neutral-900">
+  return <OperationsContext.Provider value={{ ...operations, data, onChanged: async () => bump() }}><GestaoProvider services={services} navigate={navigate} params={params} revision={revision} bump={bump}><div className="min-h-screen bg-[#f5f5f5] text-neutral-900">
+    {process.env.NEXT_PUBLIC_AMBIENTE === "homologacao" && <div className="sticky top-0 z-40 bg-amber-400 px-4 py-1 text-center text-xs font-bold tracking-wide text-amber-950 lg:pl-64">HOMOLOGAÇÃO · dados fictícios · nada aqui vai para a versão oficial</div>}
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-y-auto bg-neutral-950 px-4 py-5 text-white lg:flex">
-      <div className="flex items-center gap-3 px-2"><span className="grid size-10 place-items-center rounded-xl bg-primary text-sm font-black tracking-tighter text-primary-foreground">MS</span><div><p className="text-sm font-bold tracking-wide">MS AUTO DETAILS</p><p className="text-xs text-neutral-500">Central de gestão</p></div></div>
-      <Nav view={view} onChange={setView} />
-      <div className="mt-auto rounded-2xl border border-white/10 bg-white/5 p-4"><p className="text-xs font-medium text-neutral-400">Negócio organizado</p><p className="mt-1 text-sm font-semibold text-white">Cada serviço conta.</p><p className="mt-2 text-xs leading-5 text-neutral-500">Registre entradas e saídas no mesmo dia para manter o saldo real.</p></div>
+      <div className="flex items-center gap-3 px-2"><img src={sitePath("/marca/logo.png")} alt="" className="size-11 shrink-0" /><div><p className="text-sm font-bold tracking-wide">MS AUTO DETAILS</p><p className="text-xs text-neutral-500">Central de gestão</p></div></div>
+      <Nav view={view} onChange={(next) => navigate(next)} />
+      
     </aside>
 
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-neutral-200/80 bg-[#f5f5f5]/90 px-4 backdrop-blur lg:ml-64 lg:px-8"><div className="flex items-center gap-3"><Button aria-label="Abrir menu" variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileMenu(true)}><Menu /></Button><div><p className="text-xs text-neutral-500">MS AUTO DETAILS</p><p className="text-sm font-semibold text-neutral-900">{currentLabel}</p></div></div><div className="flex items-center gap-3"><button onClick={() => void loadData()} aria-label="Atualizar dados" title="Atualizar dados" className="grid size-9 place-items-center rounded-full border border-neutral-200 bg-white text-neutral-500 transition hover:text-neutral-900"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button><div className="hidden items-center gap-2 sm:flex"><span className="grid size-9 place-items-center rounded-full bg-neutral-900 text-xs font-bold text-red-300">MS</span><div><p className="text-xs font-semibold">Marcelo</p><p className="text-xs text-neutral-500">Administrador</p></div></div><Button variant="ghost" size="icon" aria-label="Sair da gestão" title="Sair" onClick={()=>{void signOut();location.href=sitePath("/login/");}}><LogOut/></Button></div></header>
+    <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-neutral-200/80 bg-[#f5f5f5]/90 px-4 backdrop-blur lg:ml-64 lg:px-8"><div className="flex items-center gap-3"><Button aria-label="Abrir menu" variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileMenu(true)}><Menu /></Button><div><p className="text-xs text-neutral-500">MS AUTO DETAILS</p><p className="text-sm font-semibold text-neutral-900">{currentLabel}</p></div></div><div className="flex items-center gap-3"><button onClick={() => void loadData()} aria-label="Atualizar dados" title="Atualizar dados" className="grid size-9 place-items-center rounded-full border border-neutral-200 bg-white text-neutral-500 transition hover:text-neutral-900"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button><div className="hidden items-center gap-2 sm:flex"><img src={sitePath("/marca/logo.png")} alt="" className="size-9" /><div><p className="text-xs font-semibold">Marcelo</p><p className="text-xs text-neutral-500">Administrador</p></div></div><Button variant="ghost" size="icon" aria-label="Sair da gestão" title="Sair" onClick={()=>{void signOut();location.href=sitePath("/login/");}}><LogOut/></Button></div></header>
 
-{mobileMenu && <div className="fixed inset-0 z-50 lg:hidden"><button aria-label="Fechar menu" className="absolute inset-0 bg-neutral-950/50" onClick={() => setMobileMenu(false)} /><div className="relative h-full w-[82%] max-w-xs overflow-y-auto bg-neutral-950 p-5 text-white shadow-2xl"><div className="flex items-center justify-between"><div className="flex items-center gap-3"><span className="grid size-9 place-items-center rounded-xl bg-primary text-xs font-black text-primary-foreground">MS</span><p className="text-sm font-bold">MS AUTO DETAILS</p></div><Button aria-label="Fechar" variant="ghost" size="icon" className="text-neutral-400" onClick={() => setMobileMenu(false)}><X /></Button></div><Nav view={view} onChange={(next) => { setView(next); setMobileMenu(false); }} /></div></div>}
+{mobileMenu && <div className="fixed inset-0 z-50 lg:hidden"><button aria-label="Fechar menu" className="absolute inset-0 bg-neutral-950/50" onClick={() => setMobileMenu(false)} /><div className="relative h-full w-[82%] max-w-xs overflow-y-auto bg-neutral-950 p-5 text-white shadow-2xl"><div className="flex items-center justify-between"><div className="flex items-center gap-3"><img src={sitePath("/marca/logo.png")} alt="" className="size-9 shrink-0" /><p className="text-sm font-bold">MS AUTO DETAILS</p></div><Button aria-label="Fechar" variant="ghost" size="icon" className="text-neutral-400" onClick={() => setMobileMenu(false)}><X /></Button></div><Nav view={view} onChange={(next) => navigate(next)} /></div></div>}
 
     <main className="pb-24 lg:ml-64 lg:pb-10"><div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       {error && <div role="alert" className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"><span>{error}</span><Button size="sm" variant="outline" onClick={() => void loadData()}>Tentar novamente</Button></div>}
       {!operationsLoading && operations.products.some((p) => p.stockMilli <= p.minimumMilli) && view === "overview" && <button type="button" onClick={() => setView("products")} className="mb-5 w-full rounded-xl border border-amber-200 bg-amber-50 p-4 text-left text-sm text-amber-900">Estoque para repor: {operations.products.filter((p) => p.stockMilli <= p.minimumMilli).map((p) => p.name).join(" · ")} → Ver estoque</button>}
-      {view === "services" ? <ServiceCatalog services={services} loading={catalogLoading} error={catalogError} onReload={reloadServices} /> : view === "clients" ? (operationsLoading ? <p>Carregando clientes...</p> : <ClientsView />) : view === "products" ? (operationsLoading ? <p>Carregando estoque...</p> : <ProductsView />) : view === "profits" ? <ProfitsView /> : loading && Object.values(data).every((items) => items.length === 0) ? <div className="grid min-h-[60vh] place-items-center"><div className="text-center"><LoaderCircle className="mx-auto size-7 animate-spin text-red-600" /><p className="mt-3 text-sm text-neutral-500">Carregando sua gestão...</p></div></div> : view === "overview" ? <Overview data={data} month={month} setMonth={setMonth} onOpen={openDialog} /> : <RecordsView resource={view} data={data} onOpen={(date) => openDialog(view, date)} onChanged={loadData} onDelete={deleteRecord} />}
+      {view === "services" ? <ServiceCatalog services={services} loading={catalogLoading} error={catalogError} onReload={reloadServices} /> : view === "clients" ? (operationsLoading ? <p>Carregando clientes...</p> : <ClientsView />) : view === "products" ? (operationsLoading ? <p>Carregando estoque...</p> : <ProductsView />) : view === "profits" ? <ProfitsView /> : view === "overview" ? <OverviewView /> : view === "agenda" ? <AgendaView onLegacyAdd={(date) => openDialog("appointments", date)} /> : view === "workorders" ? <WorkOrdersView /> : view === "inspections" ? <InspectionsView /> : view === "finance" ? <FinanceView onNewExpense={() => openDialog("expenses")} /> : view === "settings" ? <SettingsView /> : loading && Object.values(data).every((items) => items.length === 0) ? <div className="grid min-h-[60vh] place-items-center"><div className="text-center"><LoaderCircle className="mx-auto size-7 animate-spin text-red-600" /><p className="mt-3 text-sm text-neutral-500">Carregando sua gestão...</p></div></div> : view === "quotes" ? <QuotesView /> : <RecordsView resource={view} data={data} onOpen={(date) => openDialog(view, date)} onChanged={loadData} onDelete={deleteRecord} />}
     </div></main>
 
-    <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-neutral-200 bg-white px-1 pb-[max(.4rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_24px_rgba(0,0,0,.06)] lg:hidden" aria-label="Navegação móvel">{navItems.filter((item) => item.mobileShortcut).map((item) => { const Icon = item.icon; const active = view === item.id; return <button key={item.id} type="button" aria-label={item.label} aria-current={active ? "page" : undefined} onClick={() => setView(item.id)} className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 ${active ? "text-red-700" : "text-neutral-500"}`}><Icon aria-hidden="true" className={`size-5 ${active ? "stroke-[2.5]" : ""}`} />{item.shortLabel}</button>; })}</nav>
+    <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-neutral-200 bg-white px-1 pb-[max(.4rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_24px_rgba(0,0,0,.06)] lg:hidden" aria-label="Navegação móvel">{navItems.filter((item) => item.mobileShortcut).map((item) => { const Icon = item.icon; const active = view === item.id; return <button key={item.id} type="button" aria-label={item.label} aria-current={active ? "page" : undefined} onClick={() => navigate(item.id)} className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 ${active ? "text-red-700" : "text-neutral-500"}`}><Icon aria-hidden="true" className={`size-5 ${active ? "stroke-[2.5]" : ""}`} />{item.shortLabel}</button>; })}<button type="button" aria-label="Mais opções" onClick={() => setMobileMenu(true)} className="flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-xs font-medium text-neutral-500"><MoreHorizontal aria-hidden="true" className="size-5" />Mais</button></nav>
     <RecordDialog key={`${dialogResource}-${dialogOpen ? "open" : "closed"}`} resource={dialogResource} open={dialogOpen} onOpenChange={setDialogOpen} onCreated={loadData} services={services} catalogLoading={catalogLoading} catalogError={catalogError} presetDate={presetDate} />
-  </div></OperationsContext.Provider>;
+  </div></GestaoProvider></OperationsContext.Provider>;
 }
 
 function Nav({ view, onChange }: { view: View; onChange: (view: View) => void }) {
-  return <nav className="mt-10 space-y-1" aria-label="Navegação principal">{navItems.map((item) => { const Icon = item.icon; const active = view === item.id; return <button key={item.id} onClick={() => onChange(item.id)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition ${active ? "bg-primary text-primary-foreground" : "text-neutral-400 hover:bg-white/7 hover:text-white"}`}><Icon className="size-[18px]" />{item.label}</button>; })}</nav>;
+  const groups = [...new Set(navItems.map((item) => item.group))];
+  return <nav className="mt-8 space-y-5" aria-label="Navegação principal">{groups.map((group) => <div key={group} className="space-y-0.5">{group && <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[.14em] text-neutral-600">{group}</p>}{navItems.filter((item) => item.group === group).map((item) => { const Icon = item.icon; const active = view === item.id || (item.id === "agenda" && view === "appointments") || (item.id === "finance" && view === "profits"); return <button key={item.id} onClick={() => onChange(item.id)} aria-current={active ? "page" : undefined} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? "bg-primary text-primary-foreground" : "text-neutral-400 hover:bg-white/7 hover:text-white"}`}><Icon className="size-[18px]" />{item.label}</button>; })}</div>)}</nav>;
 }

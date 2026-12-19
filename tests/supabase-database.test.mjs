@@ -56,7 +56,7 @@ test("PostgreSQL: permissões, orçamento, agenda, receita, estoque e fotos", as
     const quote=await mutate("create_quotes",{data:{clientId:client.id,date:"2026-09-02",validUntil:"2099-12-31",notes:"INTERNO",service:"TOTAL FALSO",amountCents:1,calculation:{items:[{description:"Lavagem",quantity:2,unitPriceCents:10000}],travelCents:1000,extraCents:0,discount:{type:"percent",value:1000},totalCents:1}}});
     qid=quote.id;const data=await dashboard();const q=data.quotes.find(q=>q.id===qid);token=q.public_token;
     assert.equal(q.amount_cents,18900);
-    assert.equal(data.incomes.find(i=>i.quote_id===qid).status,"pendente");
+    assert.equal(data.incomes.find(i=>i.quote_id===qid),undefined,"orçamento pendente não gera valor a receber");
     assert.equal((await query("financial",{month:"2026-09"})).received_cents,0);
   });
   await t.test("link público mostra só um orçamento e aceita uma resposta",async()=>{
@@ -104,6 +104,8 @@ test("PostgreSQL: permissões, orçamento, agenda, receita, estoque e fotos", as
     await mutate("update_quotes",payload);
     assert.equal((await dashboard()).appointments.filter(a=>a.quote_id===q.id).length,1);
     await mutate("update_appointments",{id:a.id,status:"cancelado"});
+    assert.equal((await dashboard()).quotes.find(row=>row.id===q.id).status,"aprovado","cancelar o horário não recusa o orçamento");
+    await mutate("update_quotes",{id:q.id,status:"recusado"});
     await mutate("delete_delete_cancelled",{id:q.id});
     assert.equal((await dashboard()).quotes.some(row=>row.id===q.id),false);
   });
@@ -126,6 +128,7 @@ test("PostgreSQL: permissões, orçamento, agenda, receita, estoque e fotos", as
   });
   await t.test("recebimento antecipado não é zerado ao agendar ou concluir",async()=>{
     const q=await mutate("create_quotes",{data:{date:"2026-08-15",client:"Antecipado",service:"Limpeza",amountCents:9000}});
+    await call("ms_ops",["quote_approve",JSON.stringify({id:q.id})],["text","jsonb"]);
     let income=(await dashboard()).incomes.find(i=>i.quote_id===q.id);
     await mutate("update_incomes",{id:income.id,status:"recebido",data:{date:"2026-08-15",paymentMethod:"pix"}});
     await mutate("update_quotes",{id:q.id,status:"aprovado",data:{date:"2026-09-10",time:"10:00"}});
@@ -142,7 +145,8 @@ test("PostgreSQL: permissões, orçamento, agenda, receita, estoque e fotos", as
     await call("ms_respond_quote",[data.quotes.find(row=>row.id===q.id).public_token,"recusado"],["uuid","text"]);
     await assert.rejects(call("ms_respond_quote",[data.quotes.find(row=>row.id===expired.id).public_token,"aprovado"],["uuid","text"]),/venceu/);
     await as("authenticated",admin);
-    assert.equal((await dashboard()).incomes.find(i=>i.quote_id===q.id).status,"cancelado");
+    assert.equal((await dashboard()).incomes.find(i=>i.quote_id===q.id),undefined);
+    assert.equal((await dashboard()).quotes.find(row=>row.id===q.id).decision_source,"cliente_link");
   });
   await db.close();
 });

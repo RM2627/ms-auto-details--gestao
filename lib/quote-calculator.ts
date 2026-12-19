@@ -13,6 +13,8 @@ const quoteInputSchema = z.object({
     description: z.string().trim().min(1, "Descreva todos os itens do serviço.").max(200, "Use até 200 caracteres por item."),
     quantity: z.number({ invalid_type_error: "Informe uma quantidade válida." }).int("A quantidade deve ser inteira.").min(1, "A quantidade mínima é 1.").max(1000, "A quantidade máxima por item é 1.000."),
     unitPriceCents: moneySchema,
+    details: z.string().trim().max(500, "Use até 500 caracteres na descrição do item.").optional(),
+    serviceId: z.number().int().positive().optional(),
   })).min(1, "Adicione pelo menos um item.").max(MAX_QUOTE_ITEMS, "Use até 50 itens por orçamento."),
   travelCents: moneySchema.default(0),
   extraCents: moneySchema.default(0),
@@ -67,7 +69,7 @@ export function parseMoneyInput(value: string, optional = false): number {
   return cents;
 }
 
-export type QuoteItemDraft = { id: number; description: string; quantity: string; unitPrice: string; catalogServiceId?: number };
+export type QuoteItemDraft = { id: number; description: string; quantity: string; unitPrice: string; catalogServiceId?: number; details?: string };
 export type QuoteDraft = {
   items: QuoteItemDraft[];
   travel: string;
@@ -76,15 +78,25 @@ export type QuoteDraft = {
   discountValue: string;
 };
 
+/** Reabre um orçamento salvo para edição sem perder descrições e vínculos com o catálogo. */
+export function draftFromCalculation(calculation: QuoteCalculation): QuoteDraft {
+  const money = (cents: number) => cents ? (cents / 100).toFixed(2).replace(".", ",") : "";
+  return {
+    items: calculation.items.map((item, id) => ({ id, description: item.description, quantity: String(item.quantity), unitPrice: money(item.unitPriceCents), catalogServiceId: item.serviceId, details: item.details })),
+    travel: money(calculation.travelCents), extra: money(calculation.extraCents), discountType: calculation.discount.type,
+    discountValue: calculation.discount.type === "percent" ? (calculation.discount.value / 100).toFixed(2).replace(".", ",") : money(calculation.discount.value),
+  };
+}
+
 export function emptyQuoteDraft(): QuoteDraft {
   return { items: [{ id: 0, description: "", quantity: "1", unitPrice: "" }], travel: "", extra: "", discountType: "fixed", discountValue: "" };
 }
 
-export function addCatalogService(draft: QuoteDraft, service: { id: number; name: string; priceCents: number | null }): QuoteDraft {
+export function addCatalogService(draft: QuoteDraft, service: { id: number; name: string; priceCents: number | null; description?: string }): QuoteDraft {
   if (service.priceCents === null) throw new Error("Defina o preço deste serviço na aba Serviços.");
   const empty = draft.items.find((item) => !item.description && !item.unitPrice);
   if (!empty && draft.items.length >= MAX_QUOTE_ITEMS) return draft;
-  const item: QuoteItemDraft = { id: empty?.id ?? Math.max(-1, ...draft.items.map((row) => row.id)) + 1, description: service.name, quantity: "1", unitPrice: (service.priceCents / 100).toFixed(2).replace(".", ","), catalogServiceId: service.id };
+  const item: QuoteItemDraft = { id: empty?.id ?? Math.max(-1, ...draft.items.map((row) => row.id)) + 1, description: service.name, quantity: "1", unitPrice: (service.priceCents / 100).toFixed(2).replace(".", ","), catalogServiceId: service.id, details: service.description?.trim() || undefined };
   return { ...draft, items: empty ? draft.items.map((row) => row.id === empty.id ? item : row) : [...draft.items, item] };
 }
 
@@ -94,6 +106,8 @@ export function calculateQuoteDraft(draft: QuoteDraft, preview = false): QuoteCa
       description: preview ? item.description.trim() || "Item" : item.description,
       quantity: /^\d+$/.test(item.quantity) ? Number(item.quantity) : Number.NaN,
       unitPriceCents: parseMoneyInput(item.unitPrice, preview),
+      ...(item.details?.trim() ? { details: item.details.trim() } : {}),
+      ...(item.catalogServiceId ? { serviceId: item.catalogServiceId } : {}),
     })),
     travelCents: parseMoneyInput(draft.travel, true),
     extraCents: parseMoneyInput(draft.extra, true),

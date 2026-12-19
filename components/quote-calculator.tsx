@@ -3,6 +3,7 @@
 import { Calculator, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
@@ -63,10 +64,10 @@ export function QuoteCalculator({ draft, onChange, services, catalogLoading = fa
       <Label htmlFor="quote-suggestion">Adicionar um serviço</Label>
       <NativeSelect id="quote-suggestion" value="" onChange={(event) => selectSuggestion(event.target.value)} disabled={catalogLoading || Boolean(catalogError) || (draft.items.length >= MAX_QUOTE_ITEMS && !draft.items.some((item) => !item.description && !item.unitPrice))}>
         <NativeSelectOption value="">{catalogLoading ? "Carregando serviços..." : "Escolha um serviço cadastrado"}</NativeSelectOption>
-        {groupServices(services).map((category) => <NativeSelectOptGroup key={category.name} label={category.name}>{category.services.map((service) => <NativeSelectOption key={service.id} value={service.id} disabled={service.priceCents === null}>{service.name} · {service.priceCents === null ? "Preço a definir" : brl(service.priceCents)}</NativeSelectOption>)}</NativeSelectOptGroup>)}
+        {groupServices(services.filter((service) => service.active !== false)).map((category) => <NativeSelectOptGroup key={category.name} label={category.name}>{category.services.map((service) => <NativeSelectOption key={service.id} value={service.id} disabled={service.priceCents === null}>{service.name} · {service.priceCents === null ? "Preço a definir" : brl(service.priceCents)}</NativeSelectOption>)}</NativeSelectOptGroup>)}
       </NativeSelect>
       {catalogError && <p role="alert" className="text-sm text-red-700">{catalogError}</p>}
-      <p className="text-sm leading-6 text-neutral-500">Cadastre e altere os preços na aba Serviços. Itens sem preço não podem ser selecionados. Para um serviço fora do catálogo, preencha um item avulso.</p>
+      <p className="text-sm leading-6 text-neutral-500">O preço do catálogo entra como sugestão e pode ser ajustado neste orçamento. Serviços sem preço definido não aparecem para seleção. Para algo fora do catálogo, use um item avulso — ele não é cadastrado no catálogo.</p>
     </div>
 
     <div className="space-y-3">{draft.items.map((item, index) => {
@@ -77,12 +78,13 @@ export function QuoteCalculator({ draft, onChange, services, catalogLoading = fa
         }
       } catch { /* Keep an invalid input visible for correction without inventing a total. */ }
       return <div key={item.id} className="rounded-xl border border-neutral-200 bg-white p-3 sm:p-4">
-        <div className="mb-3 flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Item {index + 1}{item.catalogServiceId ? " · Preço do catálogo" : " · Avulso"}</p><Button type="button" variant="ghost" size="icon" aria-label={`Remover item ${index + 1}`} onClick={() => onChange({ ...draft, items: draft.items.length === 1 ? [{ id: item.id, description: "", quantity: "1", unitPrice: "" }] : draft.items.filter((row) => row.id !== item.id) })}><Trash2 className="size-4 text-neutral-500" /></Button></div>
+        <div className="mb-3 flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Item {index + 1}{item.catalogServiceId ? " · Do catálogo" : " · Avulso"}</p><Button type="button" variant="ghost" size="icon" aria-label={`Remover item ${index + 1}`} onClick={() => onChange({ ...draft, items: draft.items.length === 1 ? [{ id: item.id, description: "", quantity: "1", unitPrice: "" }] : draft.items.filter((row) => row.id !== item.id) })}><Trash2 className="size-4 text-neutral-500" /></Button></div>
         <div className="space-y-2"><Label htmlFor={`quote-description-${item.id}`}>O que será feito?</Label><Input id={`quote-description-${item.id}`} required readOnly={Boolean(item.catalogServiceId)} maxLength={200} value={item.description} onChange={(event) => updateItem(item.id, { description: event.target.value })} placeholder="Ex.: Higienização de sofá de 3 lugares" /></div>
         <div className="mt-3 grid grid-cols-2 gap-3">
           <div className="space-y-2"><Label htmlFor={`quote-quantity-${item.id}`}>Quantidade</Label><Input id={`quote-quantity-${item.id}`} type="number" inputMode="numeric" min={1} max={1000} step={1} required value={item.quantity} onChange={(event) => updateItem(item.id, { quantity: event.target.value })} /></div>
-          <div className="space-y-2"><Label htmlFor={`quote-price-${item.id}`}>Valor unitário (R$)</Label><Input id={`quote-price-${item.id}`} inputMode="decimal" required readOnly={Boolean(item.catalogServiceId)} value={item.unitPrice} onChange={(event) => updateItem(item.id, { unitPrice: event.target.value })} placeholder="0,00" /></div>
+          <div className="space-y-2"><Label htmlFor={`quote-price-${item.id}`}>Valor unitário (R$)</Label><Input id={`quote-price-${item.id}`} inputMode="decimal" required value={item.unitPrice} onChange={(event) => updateItem(item.id, { unitPrice: event.target.value })} placeholder="0,00" /></div>
         </div>
+        <div className="mt-3 space-y-2"><Label htmlFor={`quote-details-${item.id}`}>Descrição para o cliente (opcional)</Label><Textarea id={`quote-details-${item.id}`} maxLength={500} rows={2} value={item.details ?? ""} onChange={(event) => updateItem(item.id, { details: event.target.value })} placeholder="O que está incluído neste serviço" className="min-h-16" /></div>
         <p className="mt-3 text-right text-sm text-neutral-500">Total do item: <span className="font-semibold tabular-nums text-neutral-900">{lineTotal}</span></p>
       </div>;
     })}</div>

@@ -26,6 +26,8 @@ export type Expense = {
   paymentMethod: string;
   notes: string;
   createdAt: string;
+  status?: "pago" | "pendente";
+  supplier?: string;
 };
 
 export type Appointment = {
@@ -45,6 +47,8 @@ export type Appointment = {
   status: "agendado" | "concluido" | "cancelado";
   notes: string;
   createdAt: string;
+  vehicleId?: number | null;
+  confirmedAt?: string | null;
 };
 
 export type Quote = {
@@ -65,6 +69,11 @@ export type Quote = {
   status: "pendente" | "aprovado" | "recusado";
   notes: string;
   createdAt: string;
+  vehicleId?: number | null;
+  decisionSource?: "cliente_link" | "interno" | null;
+  decidedAt?: string | null;
+  decisionNote?: string;
+  terms?: string;
 };
 
 export type DashboardData = {

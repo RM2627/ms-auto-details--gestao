@@ -56,7 +56,7 @@ async function refreshSession(): Promise<Session> {
   })().finally(() => { refreshing = null; });
   return refreshing;
 }
-async function request(path: string, init: RequestInit = {}, authenticated = true) {
+export async function request(path: string, init: RequestInit = {}, authenticated = true) {
   let session = authenticated ? getSession() : null;
   if (authenticated && !session) return loginRequired();
   if (session?.expires_at && session.expires_at < Date.now() / 1000 + 30) session = await refreshSession();

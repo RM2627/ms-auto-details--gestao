@@ -42,3 +42,6 @@ next-env.d.ts
 /.sites-runtime/
 /outputs/
 /work/
+
+# Banco e fotos fictícios da homologação local
+.homologacao/

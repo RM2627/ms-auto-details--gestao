@@ -4,6 +4,8 @@ import { useState, type FormEvent } from "react";
 import { LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -29,6 +31,10 @@ export function ServiceForm({ service, categories, onSaved, onCancel }: { servic
   const [name, setName] = useState(service?.name ?? "");
   const [category, setCategory] = useState(service?.category ?? initialServiceCategories[0].name);
   const [price, setPrice] = useState(service?.priceCents == null ? "" : (service.priceCents / 100).toFixed(2).replace(".", ","));
+  const [description, setDescription] = useState(service?.description ?? "");
+  const [minutes, setMinutes] = useState(service?.estimatedMinutes ? String(service.estimatedMinutes) : "");
+  const [active, setActive] = useState(service?.active !== false);
+  const [notes, setNotes] = useState(service?.notes ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent) {
@@ -37,7 +43,8 @@ export function ServiceForm({ service, categories, onSaved, onCancel }: { servic
     setSaving(true); setError("");
     try {
       const data = serviceInput({ name, category, priceCents: parseMoneyInput(price) });
-      await requestCatalog(service ? "PATCH" : "POST", { ...(service ? { id: service.id } : {}), data });
+      if (minutes && (!/^\d+$/.test(minutes) || Number(minutes) < 5 || Number(minutes) > 2880)) throw new Error("Informe o tempo estimado em minutos (5 a 2.880).");
+      await requestCatalog(service ? "PATCH" : "POST", { ...(service ? { id: service.id } : {}), data: { ...data, description: description.trim(), estimatedMinutes: minutes, active, notes: notes.trim() } });
       await onSaved();
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Não foi possível salvar o serviço."); }
     finally { setSaving(false); }
@@ -47,7 +54,10 @@ export function ServiceForm({ service, categories, onSaved, onCancel }: { servic
       <div className="space-y-2"><Label htmlFor="service-name">Nome do serviço</Label><Input id="service-name" required maxLength={200} value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex.: Lavagem completa" /></div>
       <div className="space-y-2"><Label htmlFor="service-category">Categoria</Label><Input id="service-category" required maxLength={100} list="service-categories" value={category} onChange={(event) => setCategory(event.target.value)} /><datalist id="service-categories">{categories.map((item) => <option key={item} value={item} />)}</datalist></div>
       <div className="space-y-2"><Label htmlFor="service-price">Preço fixo por unidade (R$)</Label><Input id="service-price" required inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="Informe o seu preço" /></div>
-      <p className="text-sm leading-6 text-neutral-500">Este valor será usado nos novos orçamentos. Deslocamento, adicionais e descontos continuam separados. Orçamentos já salvos não mudam.</p>
+      <div className="space-y-2"><Label htmlFor="service-description">Descrição para o cliente (opcional)</Label><Textarea id="service-description" maxLength={1000} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="O que está incluído. Entra automaticamente no orçamento." /></div>
+      <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label htmlFor="service-minutes">Tempo estimado (min)</Label><Input id="service-minutes" inputMode="numeric" value={minutes} onChange={(event) => setMinutes(event.target.value)} placeholder="Ex.: 120" /></div><label className="flex items-end gap-2 pb-2 text-sm"><Checkbox checked={active} onCheckedChange={(c) => setActive(c === true)} />Disponível para orçamentos</label></div>
+      <div className="space-y-2"><Label htmlFor="service-notes">Observações internas (opcional)</Label><Input id="service-notes" maxLength={1000} value={notes} onChange={(event) => setNotes(event.target.value)} /></div>
+      <p className="text-sm leading-6 text-neutral-500">O tempo estimado sugere a duração na agenda. Este valor será usado nos novos orçamentos. Deslocamento, adicionais e descontos continuam separados. Orçamentos já salvos não mudam.</p>
     </fieldset>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     <DialogFooter><Button type="button" variant="outline" disabled={saving} onClick={onCancel}>Voltar</Button><Button type="submit" disabled={saving}>{saving && <LoaderCircle className="animate-spin" />}{saving ? "Salvando..." : "Salvar serviço"}</Button></DialogFooter>
@@ -74,14 +84,14 @@ export function ServiceCatalog({ services, loading, error, onReload }: { service
   }
 
   return <div className="space-y-6">
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><p className="mb-1 text-sm font-medium text-red-700">Controle da MS</p><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Serviços</h1><p className="mt-1 text-sm leading-6 text-neutral-500">Cadastre os serviços e defina o preço fixo de cada um.</p></div><Button disabled={loading || Boolean(error)} onClick={() => { setNotice(""); setEditing(null); }}><Plus />Novo serviço</Button></div>
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><p className="mb-1 text-sm font-medium text-red-700">Controle da MS</p><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Serviços</h1><p className="mt-1 text-sm leading-6 text-neutral-500">Catálogo usado nos orçamentos e nas OS: preço base, descrição para o cliente, tempo estimado e disponibilidade.</p></div><Button disabled={loading || Boolean(error)} onClick={() => { setNotice(""); setEditing(null); }}><Plus />Novo serviço</Button></div>
     {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</p>}
     {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"><span>{error}</span><Button variant="outline" onClick={() => void onReload()}>Tentar novamente</Button></div>
       : loading ? <p role="status" className="py-12 text-center text-neutral-500">Carregando serviços...</p>
         : services.length === 0 ? <p className="rounded-xl border border-dashed border-neutral-300 p-8 text-center text-neutral-500">Nenhum serviço cadastrado. Use Novo serviço para começar.</p>
           : <>
             {services.some((service) => service.priceCents === null) && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">Seus serviços anteriores estão aqui. Defina os preços para selecioná-los nos orçamentos. Nenhum valor foi presumido.</p>}
-            {groupServices(services).map((group) => <section key={group.name} className="space-y-3"><h2 className="text-lg font-semibold">{group.name}</h2><div className="grid gap-3 xl:grid-cols-2">{group.services.map((service) => <article key={service.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-4"><div className="min-w-0 flex-1 basis-44"><h3 className="break-words font-medium">{service.name}</h3><p className={`mt-1 text-sm ${service.priceCents === null ? "text-amber-700" : "font-semibold text-neutral-950"}`}>{service.priceCents === null ? "Preço a definir" : `${brl(service.priceCents)} por unidade`}</p></div><div className="flex gap-2"><Button variant="outline" size="sm" aria-label={`Editar ${service.name}`} onClick={() => { setNotice(""); setEditing(service); }}><Pencil />{service.priceCents === null ? "Definir preço" : "Editar"}</Button><Button variant="ghost" size="icon" aria-label={`Remover ${service.name}`} className="text-neutral-500 hover:text-red-700" onClick={() => { setRemoveError(""); setRemoving(service); }}><Trash2 /></Button></div></article>)}</div></section>)}
+            {groupServices(services).map((group) => <section key={group.name} className="space-y-3"><h2 className="text-lg font-semibold">{group.name}</h2><div className="grid gap-3 xl:grid-cols-2">{group.services.map((service) => <article key={service.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-4"><div className="min-w-0 flex-1 basis-44"><h3 className="break-words font-medium">{service.name}</h3><p className={`mt-1 text-sm ${service.priceCents === null ? "text-amber-700" : "font-semibold text-neutral-950"}`}>{service.priceCents === null ? "Preço a definir" : `${brl(service.priceCents)} por unidade`}{service.estimatedMinutes ? <span className="font-normal text-neutral-500"> · ~{service.estimatedMinutes >= 60 ? `${Math.floor(service.estimatedMinutes / 60)}h${service.estimatedMinutes % 60 ? String(service.estimatedMinutes % 60).padStart(2, "0") : ""}` : `${service.estimatedMinutes} min`}</span> : null}{service.active === false && <span className="ml-2 rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-500">Indisponível</span>}</p>{service.description && <p className="mt-1 line-clamp-2 text-xs text-neutral-500">{service.description}</p>}</div><div className="flex gap-2"><Button variant="outline" size="sm" aria-label={`Editar ${service.name}`} onClick={() => { setNotice(""); setEditing(service); }}><Pencil />{service.priceCents === null ? "Definir preço" : "Editar"}</Button><Button variant="ghost" size="icon" aria-label={`Remover ${service.name}`} className="text-neutral-500 hover:text-red-700" onClick={() => { setRemoveError(""); setRemoving(service); }}><Trash2 /></Button></div></article>)}</div></section>)}
           </>}
     <Dialog open={editing !== undefined} onOpenChange={(open) => { if (!open) setEditing(undefined); }}><DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl"><DialogHeader><DialogTitle>{editing ? "Editar serviço" : "Novo serviço"}</DialogTitle><DialogDescription>Defina o valor base para os próximos orçamentos.</DialogDescription></DialogHeader>{editing !== undefined && <ServiceForm key={editing?.id ?? "new"} service={editing} categories={categories} onCancel={() => setEditing(undefined)} onSaved={async () => { setEditing(undefined); setNotice("Serviço salvo. O novo preço está disponível para os próximos orçamentos."); await onReload(); }} />}</DialogContent></Dialog>
     <AlertDialog open={Boolean(removing)} onOpenChange={(open) => { if (!open && !saving) setRemoving(null); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Remover {removing?.name}?</AlertDialogTitle><AlertDialogDescription>O serviço deixará de aparecer na seleção de novos orçamentos. Os orçamentos já salvos, seus valores e agendamentos não serão alterados.</AlertDialogDescription></AlertDialogHeader>{removeError && <p role="alert" className="text-sm text-red-700">{removeError}</p>}<AlertDialogFooter><AlertDialogCancel disabled={saving}>Voltar</AlertDialogCancel><Button variant="destructive" disabled={saving} onClick={() => void remove()}>{saving ? "Removendo..." : "Remover serviço"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>

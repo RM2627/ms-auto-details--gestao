@@ -121,7 +121,7 @@ export function QuoteWorkflowActions({ quote, onChanged }: { quote: Quote; onCha
 export function AppointmentWorkflowActions({ appointment, onChanged }: { appointment: Appointment; onChanged: OnChanged }) {
   return <>
     {(appointment.status === "agendado" || (appointment.status === "concluido" && !appointment.incomeId)) && <FormButton mode="complete" record={appointment} label={appointment.status === "concluido" ? "Registrar ganho" : "Concluir"} onChanged={onChanged} />}
-    {appointment.status === "agendado" && <ConfirmButton label="Cancelar" title="Cancelar este serviço?" description="O ganho a receber vinculado será cancelado e o orçamento vinculado ficará recusado. O histórico será mantido; valores já recebidos não serão apagados." payload={{ resource: "appointments", id: appointment.id, status: "cancelado" }} onChanged={onChanged} />}
+    {appointment.status === "agendado" && <ConfirmButton label="Cancelar horário" title="Cancelar este horário?" description="O horário será liberado. Se o atendimento veio de um orçamento aprovado, o orçamento continua aprovado e o valor segue a receber até você reagendar ou registrar a recusa. Atendimentos avulsos têm o valor a receber cancelado. Valores já recebidos não são apagados." payload={{ resource: "appointments", id: appointment.id, status: "cancelado" }} onChanged={onChanged} />}
   </>;
 }
 
