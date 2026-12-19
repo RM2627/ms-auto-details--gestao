@@ -167,6 +167,22 @@ begin
 end$$;
 revoke all on function ms_quote_pricing(jsonb) from public,anon,authenticated;
 
+-- ms_mutate foi dividida em duas partes (ms_mutate e ms_mutate_b) só para caber no SQL Editor; o comportamento é o mesmo.
+create or replace function ms_mutate_b(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$declare d jsonb:=coalesce(p_data->'data','{}'::jsonb);rid bigint:=case when coalesce(p_data->>'id','') ~ '^[0-9]+$' then (p_data->>'id')::bigint else null end;cid bigint;qid bigint;aid bigint;iid bigint;eid bigint;pid bigint;qty bigint;price integer;rec record;op uuid;begin perform ms_require_admin(); perform pg_advisory_xact_lock(9020101); select null::text name,''::text phone,''::text address into rec;
+ if nullif(d->>'clientId','')is not null then cid=(d->>'clientId')::bigint;select id,name,phone,address into rec from clients where id=cid;if not found then raise exception'Cliente não encontrado.';end if;end if;
+ if p_action='service_create'then if p_data->>'action'='initialize'then return ms_services();end if;d=p_data->'data';insert into services(name,category,price_cents,description,estimated_minutes,active,notes)values(d->>'name',d->>'category',(d->>'priceCents')::integer,left(coalesce(d->>'description',''),1000),nullif(d->>'estimatedMinutes','')::integer,coalesce((d->>'active')::boolean,true),left(coalesce(d->>'notes',''),1000))returning id into rid;return jsonb_build_object('id',rid);end if;
+ if p_action='service_update'then d=p_data->'data';update services set name=d->>'name',category=d->>'category',price_cents=(d->>'priceCents')::integer,description=case when d ? 'description' then left(coalesce(d->>'description',''),1000) else description end,estimated_minutes=case when d ? 'estimatedMinutes' then nullif(d->>'estimatedMinutes','')::integer else estimated_minutes end,active=case when d ? 'active' then (d->>'active')::boolean else active end,notes=case when d ? 'notes' then left(coalesce(d->>'notes',''),1000) else notes end where id=rid;return jsonb_build_object('id',rid);end if;if p_action='service_delete'then delete from services where id=rid;return'{}';end if;
+ if p_action='operation_client'then d=p_data->'data';if rid is null then if btrim(coalesce(d->>'name',''))='' then raise exception'Informe o nome do cliente.';end if;insert into clients(name,phone,address,notes,email,document)values(btrim(d->>'name'),left(coalesce(d->>'phone',''),40),left(coalesce(d->>'address',''),500),left(coalesce(d->>'notes',''),2000),left(coalesce(d->>'email',''),200),left(coalesce(d->>'document',''),30))returning id into rid;else update clients set name=btrim(d->>'name'),phone=left(coalesce(d->>'phone',''),40),address=left(coalesce(d->>'address',''),500),notes=left(coalesce(d->>'notes',''),2000),email=case when d ? 'email' then left(coalesce(d->>'email',''),200) else email end,document=case when d ? 'document' then left(coalesce(d->>'document',''),30) else document end where id=rid;end if;return jsonb_build_object('id',rid);end if;
+ if p_action='operation_product'then d=p_data->'data';if rid is null then insert into products(name,unit,minimum_milli)values(d->>'name',d->>'unit',(d->>'minimumMilli')::bigint)returning id into rid;else update products set name=d->>'name',minimum_milli=(d->>'minimumMilli')::bigint where id=rid and unit=d->>'unit';end if;return jsonb_build_object('id',rid);end if;
+ if p_action='operation_assign_client'then cid=(p_data->>'clientId')::bigint;rid=(p_data->>'id')::bigint;if p_data->>'resource'='quotes'then qid=rid;update quotes set client_id=cid where id=rid;elsif p_data->>'resource'='appointments'then aid=rid;update appointments set client_id=cid where id=rid;select quote_id into qid from appointments where id=rid;else update incomes set client_id=cid where id=rid;select quote_id,appointment_id into qid,aid from incomes where id=rid;end if;update quotes set client_id=cid where id=qid;update appointments set client_id=cid where id=aid or quote_id=qid;update incomes set client_id=cid where appointment_id=aid or quote_id=qid;return'{}';end if;
+ if p_action='operation_stock'then d=p_data->'data';op=(d->>'operationId')::uuid;if exists(select 1 from stock_entries where id=op)then return'{}';end if;pid=(d->>'productId')::bigint;qty=(d->>'quantityMilli')::bigint;price=(d->>'costCents')::integer;if d->>'mode'='existing'then eid=(d->>'expenseId')::bigint;if not exists(select 1 from expenses where id=eid and amount_cents=price)or exists(select 1 from stock_entries where expense_id=eid)or exists(select 1 from job_costs where expense_id=eid)then raise exception'Despesa indisponível ou valor diferente.';end if;elsif d->>'mode'='purchase'then insert into expenses(date,description,category,amount_cents,payment_method,notes)select(d->>'date')::date,'Compra de '||name,'Produtos',price,d->>'method','Entrada de estoque'from products where id=pid returning id into eid;end if;insert into stock_entries(id,product_id,date,quantity_milli,cost_cents,expense_id,mode)values(op,pid,(d->>'date')::date,qty,price,eid,d->>'mode');update products set stock_milli=stock_milli+qty,stock_value_cents=stock_value_cents+price where id=pid;return'{}';end if;
+ if p_action='operation_consume'then d=p_data->'data';op=(d->>'operationId')::uuid;if exists(select 1 from product_usage where id=op)then return'{}';end if;pid=(d->>'productId')::bigint;aid=(d->>'appointmentId')::bigint;qty=(d->>'quantityMilli')::bigint;select round(stock_value_cents::numeric*qty/stock_milli)::integer into price from products where id=pid and stock_milli>=qty for update;if price is null then raise exception'Estoque insuficiente.';end if;insert into product_usage(id,product_id,appointment_id,product_name,unit,date,quantity_milli,cost_cents)select op,id,aid,name,unit,(d->>'date')::date,qty,price from products where id=pid;update products set stock_milli=stock_milli-qty,stock_value_cents=stock_value_cents-price where id=pid;return'{}';end if;
+ if p_action='operation_reverse_usage'then op=(p_data->>'id')::uuid;select*into rec from product_usage where id=op and not reversed for update;if found then update products set stock_milli=stock_milli+rec.quantity_milli,stock_value_cents=stock_value_cents+rec.cost_cents where id=rec.product_id;update product_usage set reversed=true where id=op;end if;return'{}';end if;
+ if p_action='operation_job_cost'then d=p_data->'data';op=(d->>'operationId')::uuid;if exists(select 1 from job_costs where id=op)then return'{}';end if;aid=(d->>'appointmentId')::bigint;price=(d->>'amountCents')::integer;if d->>'mode'='existing'then eid=(d->>'expenseId')::bigint;if coalesce((select amount_cents-coalesce((select sum(amount_cents)from job_costs where expense_id=eid),0)from expenses where id=eid),0)<price or exists(select 1 from stock_entries where expense_id=eid)then raise exception'Despesa sem saldo disponível.';end if;else insert into expenses(date,description,category,amount_cents,payment_method,notes)values((d->>'date')::date,d->>'description','Serviço',price,d->>'method','Custo vinculado ao serviço')returning id into eid;end if;insert into job_costs(id,appointment_id,expense_id,description,amount_cents)values(op,aid,eid,d->>'description',price);return'{}';end if;
+ if p_action='operation_work_order'then rid=(p_data->>'id')::bigint;d=p_data->'data';insert into work_orders(appointment_id,item_description,condition_notes,checklist)values(rid,coalesce(d->>'itemDescription',''),coalesce(d->>'conditionNotes',''),coalesce(d->'checklist','[]'::jsonb))on conflict(appointment_id)do update set item_description=excluded.item_description,condition_notes=excluded.condition_notes,checklist=excluded.checklist;return'{}';end if;
+ if p_action='operation_photo_add'then d=p_data->'data';if (select count(*)from job_photos where appointment_id=(d->>'appointmentId')::bigint)>=12 or (d->>'size')::integer not between 12 and 5242880 or d->>'contentType' not in('image/jpeg','image/png','image/webp') or d->>'objectKey'<>((d->>'appointmentId')||'/'||(d->>'id')) then raise exception'Confira a foto e o limite de 12 fotos por serviço.';end if;insert into job_photos(id,appointment_id,stage,object_key,content_type,size)values((d->>'id')::uuid,(d->>'appointmentId')::bigint,d->>'stage',d->>'objectKey',d->>'contentType',(d->>'size')::integer);return'{}';end if;
+ if p_action='operation_photo_delete'then delete from job_photos where id=(p_data->>'id')::uuid;return'{}';end if;
+ raise exception'Operação inválida: %',p_action;end$$;
 create or replace function ms_mutate(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$declare d jsonb:=coalesce(p_data->'data','{}'::jsonb);rid bigint:=case when coalesce(p_data->>'id','') ~ '^[0-9]+$' then (p_data->>'id')::bigint else null end;cid bigint;qid bigint;aid bigint;iid bigint;eid bigint;pid bigint;qty bigint;price integer;rec record;op uuid;begin perform ms_require_admin(); perform pg_advisory_xact_lock(9020101); select null::text name,''::text phone,''::text address into rec;
  if nullif(d->>'clientId','')is not null then cid=(d->>'clientId')::bigint;select id,name,phone,address into rec from clients where id=cid;if not found then raise exception'Cliente não encontrado.';end if;end if;
  if p_action='create_incomes'then insert into incomes(client_id,date,client,service,amount_cents,payment_method,status,notes)values(cid,(d->>'date')::date,coalesce(rec.name,d->>'client'),d->>'service',(d->>'amountCents')::integer,coalesce(nullif(d->>'paymentMethod',''),'pix'),case when d->>'status'='pendente'then'pendente'else'recebido'end,coalesce(d->>'notes',''))returning id into rid;return jsonb_build_object('id',rid);end if;
@@ -194,19 +210,8 @@ create or replace function ms_mutate(p_action text,p_data jsonb default '{}'::js
   if p_action='delete_delete_cancelled'then if not exists(select 1 from quotes q where q.id=rid and q.status='recusado'and not exists(select 1 from appointments a where a.quote_id=q.id and a.status<>'cancelado')and not exists(select 1 from incomes i where i.quote_id=q.id and i.status<>'cancelado')and not exists(select 1 from appointments a where a.quote_id=q.id and(exists(select 1 from product_usage u where u.appointment_id=a.id)or exists(select 1 from job_costs c where c.appointment_id=a.id)or exists(select 1 from work_orders w where w.appointment_id=a.id)or exists(select 1 from job_photos p where p.appointment_id=a.id))))then raise exception'Orçamento com histórico não pode ser excluído.';end if;delete from incomes where quote_id=rid;delete from appointments where quote_id=rid;delete from quotes where id=rid;return'{}';end if;
   if p_action='delete_expenses'then if exists(select 1 from stock_entries where expense_id=rid)or exists(select 1 from job_costs where expense_id=rid)then raise exception'Despesa vinculada não pode ser excluída.';end if;delete from expenses where id=rid;return'{}';end if;
   if p_action='delete_incomes'then delete from incomes where id=rid and quote_id is null and appointment_id is null;elsif p_action='delete_appointments'then delete from appointments where id=rid and quote_id is null and not exists(select 1 from incomes where appointment_id=rid);elsif p_action='delete_quotes'then delete from quotes where id=rid and not exists(select 1 from incomes where quote_id=rid)and not exists(select 1 from appointments where quote_id=rid);end if;return'{}';end if;
- if p_action='service_create'then if p_data->>'action'='initialize'then return ms_services();end if;d=p_data->'data';insert into services(name,category,price_cents,description,estimated_minutes,active,notes)values(d->>'name',d->>'category',(d->>'priceCents')::integer,left(coalesce(d->>'description',''),1000),nullif(d->>'estimatedMinutes','')::integer,coalesce((d->>'active')::boolean,true),left(coalesce(d->>'notes',''),1000))returning id into rid;return jsonb_build_object('id',rid);end if;
- if p_action='service_update'then d=p_data->'data';update services set name=d->>'name',category=d->>'category',price_cents=(d->>'priceCents')::integer,description=case when d ? 'description' then left(coalesce(d->>'description',''),1000) else description end,estimated_minutes=case when d ? 'estimatedMinutes' then nullif(d->>'estimatedMinutes','')::integer else estimated_minutes end,active=case when d ? 'active' then (d->>'active')::boolean else active end,notes=case when d ? 'notes' then left(coalesce(d->>'notes',''),1000) else notes end where id=rid;return jsonb_build_object('id',rid);end if;if p_action='service_delete'then delete from services where id=rid;return'{}';end if;
- if p_action='operation_client'then d=p_data->'data';if rid is null then if btrim(coalesce(d->>'name',''))='' then raise exception'Informe o nome do cliente.';end if;insert into clients(name,phone,address,notes,email,document)values(btrim(d->>'name'),left(coalesce(d->>'phone',''),40),left(coalesce(d->>'address',''),500),left(coalesce(d->>'notes',''),2000),left(coalesce(d->>'email',''),200),left(coalesce(d->>'document',''),30))returning id into rid;else update clients set name=btrim(d->>'name'),phone=left(coalesce(d->>'phone',''),40),address=left(coalesce(d->>'address',''),500),notes=left(coalesce(d->>'notes',''),2000),email=case when d ? 'email' then left(coalesce(d->>'email',''),200) else email end,document=case when d ? 'document' then left(coalesce(d->>'document',''),30) else document end where id=rid;end if;return jsonb_build_object('id',rid);end if;
- if p_action='operation_product'then d=p_data->'data';if rid is null then insert into products(name,unit,minimum_milli)values(d->>'name',d->>'unit',(d->>'minimumMilli')::bigint)returning id into rid;else update products set name=d->>'name',minimum_milli=(d->>'minimumMilli')::bigint where id=rid and unit=d->>'unit';end if;return jsonb_build_object('id',rid);end if;
- if p_action='operation_assign_client'then cid=(p_data->>'clientId')::bigint;rid=(p_data->>'id')::bigint;if p_data->>'resource'='quotes'then qid=rid;update quotes set client_id=cid where id=rid;elsif p_data->>'resource'='appointments'then aid=rid;update appointments set client_id=cid where id=rid;select quote_id into qid from appointments where id=rid;else update incomes set client_id=cid where id=rid;select quote_id,appointment_id into qid,aid from incomes where id=rid;end if;update quotes set client_id=cid where id=qid;update appointments set client_id=cid where id=aid or quote_id=qid;update incomes set client_id=cid where appointment_id=aid or quote_id=qid;return'{}';end if;
- if p_action='operation_stock'then d=p_data->'data';op=(d->>'operationId')::uuid;if exists(select 1 from stock_entries where id=op)then return'{}';end if;pid=(d->>'productId')::bigint;qty=(d->>'quantityMilli')::bigint;price=(d->>'costCents')::integer;if d->>'mode'='existing'then eid=(d->>'expenseId')::bigint;if not exists(select 1 from expenses where id=eid and amount_cents=price)or exists(select 1 from stock_entries where expense_id=eid)or exists(select 1 from job_costs where expense_id=eid)then raise exception'Despesa indisponível ou valor diferente.';end if;elsif d->>'mode'='purchase'then insert into expenses(date,description,category,amount_cents,payment_method,notes)select(d->>'date')::date,'Compra de '||name,'Produtos',price,d->>'method','Entrada de estoque'from products where id=pid returning id into eid;end if;insert into stock_entries(id,product_id,date,quantity_milli,cost_cents,expense_id,mode)values(op,pid,(d->>'date')::date,qty,price,eid,d->>'mode');update products set stock_milli=stock_milli+qty,stock_value_cents=stock_value_cents+price where id=pid;return'{}';end if;
- if p_action='operation_consume'then d=p_data->'data';op=(d->>'operationId')::uuid;if exists(select 1 from product_usage where id=op)then return'{}';end if;pid=(d->>'productId')::bigint;aid=(d->>'appointmentId')::bigint;qty=(d->>'quantityMilli')::bigint;select round(stock_value_cents::numeric*qty/stock_milli)::integer into price from products where id=pid and stock_milli>=qty for update;if price is null then raise exception'Estoque insuficiente.';end if;insert into product_usage(id,product_id,appointment_id,product_name,unit,date,quantity_milli,cost_cents)select op,id,aid,name,unit,(d->>'date')::date,qty,price from products where id=pid;update products set stock_milli=stock_milli-qty,stock_value_cents=stock_value_cents-price where id=pid;return'{}';end if;
- if p_action='operation_reverse_usage'then op=(p_data->>'id')::uuid;select*into rec from product_usage where id=op and not reversed for update;if found then update products set stock_milli=stock_milli+rec.quantity_milli,stock_value_cents=stock_value_cents+rec.cost_cents where id=rec.product_id;update product_usage set reversed=true where id=op;end if;return'{}';end if;
- if p_action='operation_job_cost'then d=p_data->'data';op=(d->>'operationId')::uuid;if exists(select 1 from job_costs where id=op)then return'{}';end if;aid=(d->>'appointmentId')::bigint;price=(d->>'amountCents')::integer;if d->>'mode'='existing'then eid=(d->>'expenseId')::bigint;if coalesce((select amount_cents-coalesce((select sum(amount_cents)from job_costs where expense_id=eid),0)from expenses where id=eid),0)<price or exists(select 1 from stock_entries where expense_id=eid)then raise exception'Despesa sem saldo disponível.';end if;else insert into expenses(date,description,category,amount_cents,payment_method,notes)values((d->>'date')::date,d->>'description','Serviço',price,d->>'method','Custo vinculado ao serviço')returning id into eid;end if;insert into job_costs(id,appointment_id,expense_id,description,amount_cents)values(op,aid,eid,d->>'description',price);return'{}';end if;
- if p_action='operation_work_order'then rid=(p_data->>'id')::bigint;d=p_data->'data';insert into work_orders(appointment_id,item_description,condition_notes,checklist)values(rid,coalesce(d->>'itemDescription',''),coalesce(d->>'conditionNotes',''),coalesce(d->'checklist','[]'::jsonb))on conflict(appointment_id)do update set item_description=excluded.item_description,condition_notes=excluded.condition_notes,checklist=excluded.checklist;return'{}';end if;
- if p_action='operation_photo_add'then d=p_data->'data';if (select count(*)from job_photos where appointment_id=(d->>'appointmentId')::bigint)>=12 or (d->>'size')::integer not between 12 and 5242880 or d->>'contentType' not in('image/jpeg','image/png','image/webp') or d->>'objectKey'<>((d->>'appointmentId')||'/'||(d->>'id')) then raise exception'Confira a foto e o limite de 12 fotos por serviço.';end if;insert into job_photos(id,appointment_id,stage,object_key,content_type,size)values((d->>'id')::uuid,(d->>'appointmentId')::bigint,d->>'stage',d->>'objectKey',d->>'contentType',(d->>'size')::integer);return'{}';end if;
- if p_action='operation_photo_delete'then delete from job_photos where id=(p_data->>'id')::uuid;return'{}';end if;
- raise exception'Operação inválida: %',p_action;end$$;
+ return ms_mutate_b(p_action,p_data);
+end$$;
 
 
 -- ===================================================================
@@ -285,6 +290,74 @@ create or replace function ms_vehicle_label(p_id bigint) returns text language s
 $$;
 
 -- Leitura administrativa da nova interface.
+-- ms_read foi dividida em duas partes (ms_read e ms_read_b) só para caber no SQL Editor; o comportamento é o mesmo.
+create or replace function ms_read_b(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare rid bigint:=case when coalesce(p_data->>'id','') ~ '^[0-9]{1,18}$' then (p_data->>'id')::bigint else null end;d0 date;d1 date;today date;result jsonb;
+begin
+ perform ms_require_admin();
+ if p_action='inspections' then
+  return coalesce((select jsonb_agg(jsonb_build_object('id',n.id,'inspected_at',n.inspected_at,'client',c.name,'client_id',c.id,'vehicle_id',n.vehicle_id,'vehicle_label',ms_vehicle_label(n.vehicle_id),'vehicle_plate',v.plate,'appointment_id',n.appointment_id,'marks',(select count(*) from inspection_marks m where m.inspection_id=n.id),'photos',(select count(*) from job_photos p where p.inspection_id=n.id)) order by n.inspected_at desc) from inspections n join clients c on c.id=n.client_id join vehicles v on v.id=n.vehicle_id where (coalesce(p_data->>'vehicleId','')='' or n.vehicle_id=(p_data->>'vehicleId')::bigint) limit 200),'[]'::jsonb);
+ end if;
+
+ if p_action='inspection' then
+  if not exists(select 1 from inspections where id=rid) then raise exception 'Vistoria não encontrada.';end if;
+  return jsonb_build_object(
+   'inspection',(select to_jsonb(n) from inspections n where id=rid),
+   'client',(select to_jsonb(c) from clients c join inspections n on n.client_id=c.id where n.id=rid),
+   'vehicle',(select to_jsonb(v) from vehicles v join inspections n on n.vehicle_id=v.id where n.id=rid),
+   'appointment',(select to_jsonb(a) from appointments a join inspections n on n.appointment_id=a.id where n.id=rid),
+   'marks',coalesce((select jsonb_agg(to_jsonb(m) order by m.created_at) from inspection_marks m where m.inspection_id=rid),'[]'::jsonb),
+   'photos',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'region',p.region,'caption',p.caption,'created_at',p.created_at) order by p.created_at) from job_photos p where p.inspection_id=rid),'[]'::jsonb),
+   'settings',(select to_jsonb(s) from company_settings s where id=1));
+ end if;
+
+ if p_action='overview' then
+  today=coalesce(nullif(p_data->>'today','')::date,current_date);
+  d0=date_trunc('month',coalesce(nullif(p_data->>'month','')||'-01',to_char(today,'YYYY-MM-01'))::date)::date;d1=(d0+interval '1 month')::date;
+  return jsonb_build_object(
+   'today',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'time',a.time,'duration_minutes',a.duration_minutes,'client',a.client,'service',a.service,'status',a.status,'location',a.location,'confirmed_at',a.confirmed_at,'vehicle_label',ms_vehicle_label(a.vehicle_id),'work_order_status',w.status,'work_order_number',w.number) order by a.time) from appointments a left join work_orders w on w.appointment_id=a.id where a.date=today and a.status<>'cancelado'),'[]'::jsonb),
+   'upcoming',coalesce((select jsonb_agg(x order by x->>'date',x->>'time') from (select jsonb_build_object('id',a.id,'date',a.date,'time',a.time,'client',a.client,'service',a.service,'location',a.location,'confirmed_at',a.confirmed_at,'vehicle_label',ms_vehicle_label(a.vehicle_id)) x from appointments a where a.date>today and a.date<=today+7 and a.status='agendado' order by a.date,a.time limit 12) s),'[]'::jsonb),
+   'pending_quotes',coalesce((select jsonb_agg(jsonb_build_object('id',q.id,'client',q.client,'amount_cents',q.amount_cents,'date',q.date,'valid_until',q.valid_until) order by q.date desc) from quotes q where q.status='pendente'),'[]'::jsonb),
+   'approved_unscheduled',coalesce((select jsonb_agg(jsonb_build_object('id',q.id,'client',q.client,'amount_cents',q.amount_cents,'decided_at',q.decided_at,'decision_source',q.decision_source) order by q.decided_at nulls last) from quotes q where q.status='aprovado' and not exists(select 1 from appointments a where a.quote_id=q.id and a.status<>'cancelado')),'[]'::jsonb),
+   'work_orders',coalesce((select jsonb_object_agg(status,total) from (select w.status,count(*) total from work_orders w group by w.status) s),'{}'::jsonb),
+   'receivable_cents',coalesce((select sum(amount_cents) from incomes where status='pendente'),0),
+   'receivable_count',(select count(*) from incomes where status='pendente'),
+   'payable_cents',coalesce((select sum(amount_cents) from expenses where status='pendente'),0),
+   'payable_count',(select count(*) from expenses where status='pendente'),
+   'month_received_cents',coalesce((select sum(amount_cents) from incomes where status='recebido' and date>=d0 and date<d1),0),
+   'month_received_count',(select count(*) from incomes where status='recebido' and date>=d0 and date<d1),
+   'month_expenses_cents',coalesce((select sum(amount_cents) from expenses where status='pago' and date>=d0 and date<d1),0),
+   'month_completed_count',(select count(*) from appointments where status='concluido' and coalesce(completed_date,date)>=d0 and coalesce(completed_date,date)<d1),
+   'top_services',coalesce((select jsonb_agg(t order by (t->>'total_cents')::bigint desc) from (select jsonb_build_object('name',name,'quantity',sum(qty),'total_cents',sum(total)) t from (
+      select i->>'description' name,(i->>'quantity')::bigint qty,(i->>'quantity')::bigint*(i->>'unitPriceCents')::bigint total from appointments a join quotes q on q.id=a.quote_id,jsonb_array_elements(coalesce(q.calculation->'items','[]'::jsonb)) i where a.status='concluido' and coalesce(a.completed_date,a.date)>=d0 and coalesce(a.completed_date,a.date)<d1
+      union all select a.service,1,a.amount_cents from appointments a left join quotes q on q.id=a.quote_id where a.status='concluido' and coalesce(a.completed_date,a.date)>=d0 and coalesce(a.completed_date,a.date)<d1 and (q.id is null or q.calculation is null)) u group by name order by sum(total) desc limit 5) s),'[]'::jsonb),
+   'low_stock',coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',name,'unit',unit,'stock_milli',stock_milli,'minimum_milli',minimum_milli)) from products where minimum_milli>0 and stock_milli<=minimum_milli),'[]'::jsonb));
+ end if;
+
+ if p_action='report' then
+  d0=(p_data->>'start')::date;d1=(p_data->>'end')::date;
+  if d0 is null or d1 is null or d1<=d0 or d1-d0>800 then raise exception 'Período inválido.';end if;
+  return jsonb_build_object(
+   'received_cents',coalesce((select sum(amount_cents) from incomes where status='recebido' and date>=d0 and date<d1),0),
+   'received_count',(select count(*) from incomes where status='recebido' and date>=d0 and date<d1),
+   'expenses_cents',coalesce((select sum(amount_cents) from expenses where status='pago' and date>=d0 and date<d1),0),
+   'completed_count',(select count(*) from appointments where status='concluido' and coalesce(completed_date,date)>=d0 and coalesce(completed_date,date)<d1),
+   'quotes_total',(select count(*) from quotes where date>=d0 and date<d1),
+   'quotes_approved',(select count(*) from quotes where date>=d0 and date<d1 and status='aprovado'),
+   'quotes_refused',(select count(*) from quotes where date>=d0 and date<d1 and status='recusado'),
+   'by_month',coalesce((select jsonb_agg(jsonb_build_object('month',to_char(m,'YYYY-MM'),'received_cents',coalesce((select sum(amount_cents) from incomes where status='recebido' and date>=m and date<m+interval '1 month'),0),'expenses_cents',coalesce((select sum(amount_cents) from expenses where status='pago' and date>=m and date<m+interval '1 month'),0)) order by m) from generate_series(date_trunc('month',d0),d1-1,interval '1 month') m),'[]'::jsonb),
+   'by_method',coalesce((select jsonb_agg(jsonb_build_object('method',payment_method,'total_cents',t,'count',n)) from (select payment_method,sum(amount_cents) t,count(*) n from incomes where status='recebido' and date>=d0 and date<d1 group by payment_method order by 2 desc) s),'[]'::jsonb),
+   'by_category',coalesce((select jsonb_agg(jsonb_build_object('category',category,'total_cents',t)) from (select category,sum(amount_cents) t from expenses where status='pago' and date>=d0 and date<d1 group by category order by 2 desc) s),'[]'::jsonb),
+   'top_services',coalesce((select jsonb_agg(jsonb_build_object('name',name,'quantity',qty,'total_cents',total) order by total desc) from (select name,sum(qty) qty,sum(total) total from (
+      select i->>'description' name,(i->>'quantity')::bigint qty,(i->>'quantity')::bigint*(i->>'unitPriceCents')::bigint total from appointments a join quotes q on q.id=a.quote_id,jsonb_array_elements(coalesce(q.calculation->'items','[]'::jsonb)) i where a.status='concluido' and coalesce(a.completed_date,a.date)>=d0 and coalesce(a.completed_date,a.date)<d1
+      union all select a.service,1,a.amount_cents from appointments a left join quotes q on q.id=a.quote_id where a.status='concluido' and coalesce(a.completed_date,a.date)>=d0 and coalesce(a.completed_date,a.date)<d1 and (q.id is null or q.calculation is null)) u group by name order by 3 desc limit 10) s),'[]'::jsonb),
+   'new_clients',(select count(*) from clients where created_at>=d0 and created_at<d1),
+   'returning_clients',(select count(*) from (select client_id from appointments where status='concluido' and client_id is not null and coalesce(completed_date,date)<d1 group by client_id having count(*)>=2 and max(coalesce(completed_date,date))>=d0) r),
+   'payables',coalesce((select jsonb_agg(to_jsonb(e) order by e.date) from expenses e where e.status='pendente'),'[]'::jsonb));
+ end if;
+
+ raise exception 'Consulta inválida.';
+end$$;
 create or replace function ms_read(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
 declare rid bigint:=case when coalesce(p_data->>'id','') ~ '^[0-9]{1,18}$' then (p_data->>'id')::bigint else null end;d0 date;d1 date;today date;result jsonb;
 begin
@@ -356,180 +429,17 @@ begin
    'settings',(select to_jsonb(s) from company_settings s where id=1));
  end if;
 
- if p_action='inspections' then
-  return coalesce((select jsonb_agg(jsonb_build_object('id',n.id,'inspected_at',n.inspected_at,'client',c.name,'client_id',c.id,'vehicle_id',n.vehicle_id,'vehicle_label',ms_vehicle_label(n.vehicle_id),'vehicle_plate',v.plate,'appointment_id',n.appointment_id,'marks',(select count(*) from inspection_marks m where m.inspection_id=n.id),'photos',(select count(*) from job_photos p where p.inspection_id=n.id)) order by n.inspected_at desc) from inspections n join clients c on c.id=n.client_id join vehicles v on v.id=n.vehicle_id where (coalesce(p_data->>'vehicleId','')='' or n.vehicle_id=(p_data->>'vehicleId')::bigint) limit 200),'[]'::jsonb);
- end if;
-
- if p_action='inspection' then
-  if not exists(select 1 from inspections where id=rid) then raise exception 'Vistoria não encontrada.';end if;
-  return jsonb_build_object(
-   'inspection',(select to_jsonb(n) from inspections n where id=rid),
-   'client',(select to_jsonb(c) from clients c join inspections n on n.client_id=c.id where n.id=rid),
-   'vehicle',(select to_jsonb(v) from vehicles v join inspections n on n.vehicle_id=v.id where n.id=rid),
-   'appointment',(select to_jsonb(a) from appointments a join inspections n on n.appointment_id=a.id where n.id=rid),
-   'marks',coalesce((select jsonb_agg(to_jsonb(m) order by m.created_at) from inspection_marks m where m.inspection_id=rid),'[]'::jsonb),
-   'photos',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'region',p.region,'caption',p.caption,'created_at',p.created_at) order by p.created_at) from job_photos p where p.inspection_id=rid),'[]'::jsonb),
-   'settings',(select to_jsonb(s) from company_settings s where id=1));
- end if;
-
- if p_action='overview' then
-  today=coalesce(nullif(p_data->>'today','')::date,current_date);
-  d0=date_trunc('month',coalesce(nullif(p_data->>'month','')||'-01',to_char(today,'YYYY-MM-01'))::date)::date;d1=(d0+interval '1 month')::date;
-  return jsonb_build_object(
-   'today',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'time',a.time,'duration_minutes',a.duration_minutes,'client',a.client,'service',a.service,'status',a.status,'location',a.location,'confirmed_at',a.confirmed_at,'vehicle_label',ms_vehicle_label(a.vehicle_id),'work_order_status',w.status,'work_order_number',w.number) order by a.time) from appointments a left join work_orders w on w.appointment_id=a.id where a.date=today and a.status<>'cancelado'),'[]'::jsonb),
-   'upcoming',coalesce((select jsonb_agg(x order by x->>'date',x->>'time') from (select jsonb_build_object('id',a.id,'date',a.date,'time',a.time,'client',a.client,'service',a.service,'location',a.location,'confirmed_at',a.confirmed_at,'vehicle_label',ms_vehicle_label(a.vehicle_id)) x from appointments a where a.date>today and a.date<=today+7 and a.status='agendado' order by a.date,a.time limit 12) s),'[]'::jsonb),
-   'pending_quotes',coalesce((select jsonb_agg(jsonb_build_object('id',q.id,'client',q.client,'amount_cents',q.amount_cents,'date',q.date,'valid_until',q.valid_until) order by q.date desc) from quotes q where q.status='pendente'),'[]'::jsonb),
-   'approved_unscheduled',coalesce((select jsonb_agg(jsonb_build_object('id',q.id,'client',q.client,'amount_cents',q.amount_cents,'decided_at',q.decided_at,'decision_source',q.decision_source) order by q.decided_at nulls last) from quotes q where q.status='aprovado' and not exists(select 1 from appointments a where a.quote_id=q.id and a.status<>'cancelado')),'[]'::jsonb),
-   'work_orders',coalesce((select jsonb_object_agg(status,total) from (select w.status,count(*) total from work_orders w group by w.status) s),'{}'::jsonb),
-   'receivable_cents',coalesce((select sum(amount_cents) from incomes where status='pendente'),0),
-   'receivable_count',(select count(*) from incomes where status='pendente'),
-   'payable_cents',coalesce((select sum(amount_cents) from expenses where status='pendente'),0),
-   'payable_count',(select count(*) from expenses where status='pendente'),
-   'month_received_cents',coalesce((select sum(amount_cents) from incomes where status='recebido' and date>=d0 and date<d1),0),
-   'month_received_count',(select count(*) from incomes where status='recebido' and date>=d0 and date<d1),
-   'month_expenses_cents',coalesce((select sum(amount_cents) from expenses where status='pago' and date>=d0 and date<d1),0),
-   'month_completed_count',(select count(*) from appointments where status='concluido' and coalesce(completed_date,date)>=d0 and coalesce(completed_date,date)<d1),
-   'top_services',coalesce((select jsonb_agg(t order by (t->>'total_cents')::bigint desc) from (select jsonb_build_object('name',name,'quantity',sum(qty),'total_cents',sum(total)) t from (
-      select i->>'description' name,(i->>'quantity')::bigint qty,(i->>'quantity')::bigint*(i->>'unitPriceCents')::bigint total from appointments a join quotes q on q.id=a.quote_id,jsonb_array_elements(coalesce(q.calculation->'items','[]'::jsonb)) i where a.status='concluido' and coalesce(a.completed_date,a.date)>=d0 and coalesce(a.completed_date,a.date)<d1
-      union all select a.service,1,a.amount_cents from appointments a left join quotes q on q.id=a.quote_id where a.status='concluido' and coalesce(a.completed_date,a.date)>=d0 and coalesce(a.completed_date,a.date)<d1 and (q.id is null or q.calculation is null)) u group by name order by sum(total) desc limit 5) s),'[]'::jsonb),
-   'low_stock',coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',name,'unit',unit,'stock_milli',stock_milli,'minimum_milli',minimum_milli)) from products where minimum_milli>0 and stock_milli<=minimum_milli),'[]'::jsonb));
- end if;
-
- if p_action='report' then
-  d0=(p_data->>'start')::date;d1=(p_data->>'end')::date;
-  if d0 is null or d1 is null or d1<=d0 or d1-d0>800 then raise exception 'Período inválido.';end if;
-  return jsonb_build_object(
-   'received_cents',coalesce((select sum(amount_cents) from incomes where status='recebido' and date>=d0 and date<d1),0),
-   'received_count',(select count(*) from incomes where status='recebido' and date>=d0 and date<d1),
-   'expenses_cents',coalesce((select sum(amount_cents) from expenses where status='pago' and date>=d0 and date<d1),0),
-   'completed_count',(select count(*) from appointments where status='concluido' and coalesce(completed_date,date)>=d0 and coalesce(completed_date,date)<d1),
-   'quotes_total',(select count(*) from quotes where date>=d0 and date<d1),
-   'quotes_approved',(select count(*) from quotes where date>=d0 and date<d1 and status='aprovado'),
-   'quotes_refused',(select count(*) from quotes where date>=d0 and date<d1 and status='recusado'),
-   'by_month',coalesce((select jsonb_agg(jsonb_build_object('month',to_char(m,'YYYY-MM'),'received_cents',coalesce((select sum(amount_cents) from incomes where status='recebido' and date>=m and date<m+interval '1 month'),0),'expenses_cents',coalesce((select sum(amount_cents) from expenses where status='pago' and date>=m and date<m+interval '1 month'),0)) order by m) from generate_series(date_trunc('month',d0),d1-1,interval '1 month') m),'[]'::jsonb),
-   'by_method',coalesce((select jsonb_agg(jsonb_build_object('method',payment_method,'total_cents',t,'count',n)) from (select payment_method,sum(amount_cents) t,count(*) n from incomes where status='recebido' and date>=d0 and date<d1 group by payment_method order by 2 desc) s),'[]'::jsonb),
-   'by_category',coalesce((select jsonb_agg(jsonb_build_object('category',category,'total_cents',t)) from (select category,sum(amount_cents) t from expenses where status='pago' and date>=d0 and date<d1 group by category order by 2 desc) s),'[]'::jsonb),
-   'top_services',coalesce((select jsonb_agg(jsonb_build_object('name',name,'quantity',qty,'total_cents',total) order by total desc) from (select name,sum(qty) qty,sum(total) total from (
-      select i->>'description' name,(i->>'quantity')::bigint qty,(i->>'quantity')::bigint*(i->>'unitPriceCents')::bigint total from appointments a join quotes q on q.id=a.quote_id,jsonb_array_elements(coalesce(q.calculation->'items','[]'::jsonb)) i where a.status='concluido' and coalesce(a.completed_date,a.date)>=d0 and coalesce(a.completed_date,a.date)<d1
-      union all select a.service,1,a.amount_cents from appointments a left join quotes q on q.id=a.quote_id where a.status='concluido' and coalesce(a.completed_date,a.date)>=d0 and coalesce(a.completed_date,a.date)<d1 and (q.id is null or q.calculation is null)) u group by name order by 3 desc limit 10) s),'[]'::jsonb),
-   'new_clients',(select count(*) from clients where created_at>=d0 and created_at<d1),
-   'returning_clients',(select count(*) from (select client_id from appointments where status='concluido' and client_id is not null and coalesce(completed_date,date)<d1 group by client_id having count(*)>=2 and max(coalesce(completed_date,date))>=d0) r),
-   'payables',coalesce((select jsonb_agg(to_jsonb(e) order by e.date) from expenses e where e.status='pendente'),'[]'::jsonb));
- end if;
-
- raise exception 'Consulta inválida.';
+ return ms_read_b(p_action,p_data);
 end$$;
 
 -- Alterações administrativas da nova interface.
-create or replace function ms_ops(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+-- ms_ops foi dividida em duas partes (ms_ops e ms_ops_b) só para caber no SQL Editor; o comportamento é o mesmo.
+create or replace function ms_ops_b(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
 declare d jsonb:=coalesce(p_data->'data','{}'::jsonb);rid bigint:=case when coalesce(p_data->>'id','') ~ '^[0-9]{1,18}$' then (p_data->>'id')::bigint else null end;
  cid bigint;vid bigint;aid bigint;qid bigint;num bigint;c clients;q quotes;a appointments;w work_orders;pricing jsonb;v_plate text;v_year integer;v_status text;v_order text[]:=array['aguardando','recebido','em_execucao','aguardando_finalizacao','concluido','entregue'];op uuid;
 begin
  perform ms_require_admin();
  perform pg_advisory_xact_lock(9020101);
-
- if p_action='settings_save' then
-  update company_settings set trade_name=ms_text(d->>'tradeName',120,'o nome fantasia',true),legal_name=ms_text(d->>'legalName',200,'a razão social'),document=ms_text(d->>'document',30,'o CNPJ/CPF'),phone=ms_text(d->>'phone',40,'o telefone'),email=ms_text(d->>'email',200,'o e-mail'),address=ms_text(d->>'address',300,'o endereço'),instagram=ms_text(d->>'instagram',100,'o Instagram'),quote_terms=ms_text(d->>'quoteTerms',3000,'as condições do orçamento'),warranty_terms=ms_text(d->>'warrantyTerms',3000,'os termos de garantia'),default_validity_days=nullif(d->>'defaultValidityDays','')::integer,opening_time=nullif(d->>'openingTime','')::time,closing_time=nullif(d->>'closingTime','')::time,updated_at=now() where id=1;
-  return '{}'::jsonb;
- end if;
-
- if p_action='client_save' then
-  if rid is null then
-   insert into clients(name,phone,address,notes,email,document) values(ms_text(d->>'name',200,'o nome do cliente',true),ms_text(d->>'phone',40,'o telefone'),ms_text(d->>'address',500,'o endereço'),ms_text(d->>'notes',2000,'as observações'),ms_text(d->>'email',200,'o e-mail'),ms_text(d->>'document',30,'o documento')) returning id into rid;
-  else
-   update clients set name=ms_text(d->>'name',200,'o nome do cliente',true),phone=ms_text(d->>'phone',40,'o telefone'),address=ms_text(d->>'address',500,'o endereço'),notes=ms_text(d->>'notes',2000,'as observações'),email=ms_text(d->>'email',200,'o e-mail'),document=ms_text(d->>'document',30,'o documento') where id=rid;
-   if not found then raise exception 'Cliente não encontrado.';end if;
-  end if;
-  return jsonb_build_object('id',rid);
- end if;
-
- if p_action='vehicle_save' then
-  cid=nullif(d->>'clientId','')::bigint;
-  if cid is null or not exists(select 1 from clients where id=cid) then raise exception 'Selecione o cliente do veículo.';end if;
-  v_plate=upper(regexp_replace(coalesce(d->>'plate',''),'[^A-Za-z0-9]','','g'));
-  if v_plate<>'' and v_plate !~ '^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$' then raise exception 'Placa inválida. Use o formato ABC1234 ou ABC1D23.';end if;
-  if v_plate<>'' and exists(select 1 from vehicles where plate=v_plate and id is distinct from rid) then raise exception 'Já existe um veículo cadastrado com a placa %.',v_plate;end if;
-  v_year=nullif(regexp_replace(coalesce(d->>'year',''),'\D','','g'),'')::integer;
-  if v_year is not null and v_year not between 1900 and extract(year from current_date)::integer+1 then raise exception 'Ano do veículo inválido.';end if;
-  if rid is null then
-   insert into vehicles(client_id,brand,model,version,year,plate,color,notes) values(cid,ms_text(d->>'brand',60,'a marca'),ms_text(d->>'model',80,'o modelo',true),ms_text(d->>'version',80,'a versão'),v_year,v_plate,ms_text(d->>'color',40,'a cor'),ms_text(d->>'notes',1000,'as observações')) returning id into rid;
-  else
-   update vehicles set client_id=cid,brand=ms_text(d->>'brand',60,'a marca'),model=ms_text(d->>'model',80,'o modelo',true),version=ms_text(d->>'version',80,'a versão'),year=v_year,plate=v_plate,color=ms_text(d->>'color',40,'a cor'),notes=ms_text(d->>'notes',1000,'as observações') where id=rid;
-   if not found then raise exception 'Veículo não encontrado.';end if;
-  end if;
-  return jsonb_build_object('id',rid);
- end if;
-
- if p_action='vehicle_archive' then
-  update vehicles set active=coalesce((p_data->>'active')::boolean,false) where id=rid;
-  return '{}'::jsonb;
- end if;
-
- if p_action='quote_save' then
-  cid=nullif(d->>'clientId','')::bigint;vid=nullif(d->>'vehicleId','')::bigint;
-  select * into c from clients where id=cid;
-  if not found then raise exception 'Selecione ou cadastre o cliente.';end if;
-  if vid is not null and not exists(select 1 from vehicles where id=vid and client_id=cid) then raise exception 'O veículo selecionado não pertence a este cliente.';end if;
-  pricing=ms_quote_pricing(d->'calculation');
-  if rid is null then
-   insert into quotes(client_id,vehicle_id,date,valid_until,calculation,client,phone,service,amount_cents,notes,terms)
-   values(cid,vid,coalesce(nullif(d->>'date','')::date,current_date),nullif(d->>'validUntil','')::date,pricing->'calculation',c.name,c.phone,pricing->>'service',(pricing->>'amountCents')::integer,ms_text(d->>'notes',4000,'as observações internas'),ms_text(d->>'terms',3000,'as condições')) returning id into rid;
-   perform ms_log('quote',rid::text,'criado','{}'::jsonb);
-  else
-   select * into q from quotes where id=rid for update;
-   if not found then raise exception 'Orçamento não encontrado.';end if;
-   if q.status<>'pendente' then raise exception 'Somente orçamentos pendentes podem ser editados. Este já foi %.',q.status;end if;
-   update quotes set client_id=cid,vehicle_id=vid,date=coalesce(nullif(d->>'date','')::date,date),valid_until=nullif(d->>'validUntil','')::date,calculation=pricing->'calculation',client=c.name,phone=c.phone,service=pricing->>'service',amount_cents=(pricing->>'amountCents')::integer,notes=ms_text(d->>'notes',4000,'as observações internas'),terms=ms_text(d->>'terms',3000,'as condições') where id=rid;
-   update incomes set client_id=cid,client=c.name,service=pricing->>'service',amount_cents=(pricing->>'amountCents')::integer where quote_id=rid and status='pendente';
-   perform ms_log('quote',rid::text,'editado',jsonb_build_object('total_anterior',q.amount_cents,'total',(pricing->>'amountCents')::integer));
-  end if;
-  return jsonb_build_object('id',rid);
- end if;
-
- if p_action='quote_approve' then
-  select * into q from quotes where id=rid for update;
-  if not found then raise exception 'Orçamento não encontrado.';end if;
-  if q.status='aprovado' then raise exception 'Este orçamento já está aprovado (%).',case q.decision_source when 'cliente_link' then 'pelo cliente, pelo link' else 'no painel' end;end if;
-  update quotes set status='aprovado',decision_source='interno',decided_at=now(),decided_by=auth.uid(),decision_note=ms_text(d->>'note',1000,'a observação') where id=rid;
-  perform ms_ensure_receivable(rid);
-  perform ms_log('quote',rid::text,'aprovado_interno',jsonb_build_object('observacao',coalesce(d->>'note',''),'status_anterior',q.status));
-  if d ? 'schedule' and jsonb_typeof(d->'schedule')='object' then
-   aid=ms_schedule_quote(rid,d->'schedule');
-   if coalesce((d->>'openWorkOrder')::boolean,false) then num=ms_open_work_order(aid,d->>'responsible');end if;
-  end if;
-  return jsonb_build_object('id',rid,'appointment_id',aid,'work_order_number',num);
- end if;
-
- if p_action='quote_refuse' then
-  select * into q from quotes where id=rid for update;
-  if not found then raise exception 'Orçamento não encontrado.';end if;
-  if exists(select 1 from incomes where quote_id=rid and status='recebido') or exists(select 1 from appointments where quote_id=rid and status='concluido') then raise exception 'Esse orçamento possui pagamento ou serviço concluído.';end if;
-  update quotes set status='recusado',decision_source='interno',decided_at=now(),decided_by=auth.uid(),decision_note=ms_text(d->>'note',1000,'o motivo') where id=rid;
-  update appointments set status='cancelado' where quote_id=rid and status='agendado';
-  update incomes set status='cancelado' where quote_id=rid and status='pendente';
-  update work_orders set status='cancelado' where appointment_id in(select id from appointments where quote_id=rid) and status not in('concluido','entregue');
-  perform ms_log('quote',rid::text,'recusado_interno',jsonb_build_object('motivo',coalesce(d->>'note',''),'status_anterior',q.status));
-  return jsonb_build_object('id',rid);
- end if;
-
- if p_action='quote_schedule' then
-  aid=ms_schedule_quote(rid,d);
-  if coalesce((d->>'openWorkOrder')::boolean,false) then num=ms_open_work_order(aid,d->>'responsible');end if;
-  return jsonb_build_object('appointment_id',aid,'work_order_number',num);
- end if;
-
- if p_action='appointment_reschedule' then
-  select * into a from appointments where id=rid for update;
-  if not found then raise exception 'Agendamento não encontrado.';end if;
-  if a.status='concluido' then raise exception 'Atendimento concluído não pode ser reagendado.';end if;
-  if a.quote_id is not null then aid=ms_schedule_quote(a.quote_id,d||jsonb_build_object('location',coalesce(d->>'location',a.location)));return jsonb_build_object('id',aid);end if;
-  if ms_slot_taken((d->>'date')::date,(d->>'time')::time,coalesce(nullif(d->>'durationMinutes','')::integer,a.duration_minutes),rid) then raise exception 'Conflito de horário: já existe um serviço nesse intervalo.';end if;
-  update appointments set date=(d->>'date')::date,time=(d->>'time')::time,duration_minutes=coalesce(nullif(d->>'durationMinutes','')::integer,duration_minutes),location=coalesce(d->>'location',location),status='agendado',confirmed_at=null where id=rid;
-  update incomes set status='pendente',date=(d->>'date')::date where appointment_id=rid and status='cancelado';
-  update incomes set date=(d->>'date')::date where appointment_id=rid and status='pendente';
-  perform ms_log('appointment',rid::text,'reagendado',jsonb_build_object('data',d->>'date','hora',d->>'time','anterior',to_char(a.date,'YYYY-MM-DD')||' '||to_char(a.time,'HH24:MI')));
-  return jsonb_build_object('id',rid);
- end if;
 
  if p_action='appointment_confirm' then
   update appointments set confirmed_at=case when coalesce((p_data->>'confirmed')::boolean,true) then now() else null end where id=rid and status='agendado';
@@ -643,6 +553,118 @@ begin
 
  raise exception 'Operação inválida: %',p_action;
 end$$;
+create or replace function ms_ops(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare d jsonb:=coalesce(p_data->'data','{}'::jsonb);rid bigint:=case when coalesce(p_data->>'id','') ~ '^[0-9]{1,18}$' then (p_data->>'id')::bigint else null end;
+ cid bigint;vid bigint;aid bigint;qid bigint;num bigint;c clients;q quotes;a appointments;w work_orders;pricing jsonb;v_plate text;v_year integer;v_status text;v_order text[]:=array['aguardando','recebido','em_execucao','aguardando_finalizacao','concluido','entregue'];op uuid;
+begin
+ perform ms_require_admin();
+ perform pg_advisory_xact_lock(9020101);
+
+ if p_action='settings_save' then
+  update company_settings set trade_name=ms_text(d->>'tradeName',120,'o nome fantasia',true),legal_name=ms_text(d->>'legalName',200,'a razão social'),document=ms_text(d->>'document',30,'o CNPJ/CPF'),phone=ms_text(d->>'phone',40,'o telefone'),email=ms_text(d->>'email',200,'o e-mail'),address=ms_text(d->>'address',300,'o endereço'),instagram=ms_text(d->>'instagram',100,'o Instagram'),quote_terms=ms_text(d->>'quoteTerms',3000,'as condições do orçamento'),warranty_terms=ms_text(d->>'warrantyTerms',3000,'os termos de garantia'),default_validity_days=nullif(d->>'defaultValidityDays','')::integer,opening_time=nullif(d->>'openingTime','')::time,closing_time=nullif(d->>'closingTime','')::time,updated_at=now() where id=1;
+  return '{}'::jsonb;
+ end if;
+
+ if p_action='client_save' then
+  if rid is null then
+   insert into clients(name,phone,address,notes,email,document) values(ms_text(d->>'name',200,'o nome do cliente',true),ms_text(d->>'phone',40,'o telefone'),ms_text(d->>'address',500,'o endereço'),ms_text(d->>'notes',2000,'as observações'),ms_text(d->>'email',200,'o e-mail'),ms_text(d->>'document',30,'o documento')) returning id into rid;
+  else
+   update clients set name=ms_text(d->>'name',200,'o nome do cliente',true),phone=ms_text(d->>'phone',40,'o telefone'),address=ms_text(d->>'address',500,'o endereço'),notes=ms_text(d->>'notes',2000,'as observações'),email=ms_text(d->>'email',200,'o e-mail'),document=ms_text(d->>'document',30,'o documento') where id=rid;
+   if not found then raise exception 'Cliente não encontrado.';end if;
+  end if;
+  return jsonb_build_object('id',rid);
+ end if;
+
+ if p_action='vehicle_save' then
+  cid=nullif(d->>'clientId','')::bigint;
+  if cid is null or not exists(select 1 from clients where id=cid) then raise exception 'Selecione o cliente do veículo.';end if;
+  v_plate=upper(regexp_replace(coalesce(d->>'plate',''),'[^A-Za-z0-9]','','g'));
+  if v_plate<>'' and v_plate !~ '^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$' then raise exception 'Placa inválida. Use o formato ABC1234 ou ABC1D23.';end if;
+  if v_plate<>'' and exists(select 1 from vehicles where plate=v_plate and id is distinct from rid) then raise exception 'Já existe um veículo cadastrado com a placa %.',v_plate;end if;
+  v_year=nullif(regexp_replace(coalesce(d->>'year',''),'\D','','g'),'')::integer;
+  if v_year is not null and v_year not between 1900 and extract(year from current_date)::integer+1 then raise exception 'Ano do veículo inválido.';end if;
+  if rid is null then
+   insert into vehicles(client_id,brand,model,version,year,plate,color,notes) values(cid,ms_text(d->>'brand',60,'a marca'),ms_text(d->>'model',80,'o modelo',true),ms_text(d->>'version',80,'a versão'),v_year,v_plate,ms_text(d->>'color',40,'a cor'),ms_text(d->>'notes',1000,'as observações')) returning id into rid;
+  else
+   update vehicles set client_id=cid,brand=ms_text(d->>'brand',60,'a marca'),model=ms_text(d->>'model',80,'o modelo',true),version=ms_text(d->>'version',80,'a versão'),year=v_year,plate=v_plate,color=ms_text(d->>'color',40,'a cor'),notes=ms_text(d->>'notes',1000,'as observações') where id=rid;
+   if not found then raise exception 'Veículo não encontrado.';end if;
+  end if;
+  return jsonb_build_object('id',rid);
+ end if;
+
+ if p_action='vehicle_archive' then
+  update vehicles set active=coalesce((p_data->>'active')::boolean,false) where id=rid;
+  return '{}'::jsonb;
+ end if;
+
+ if p_action='quote_save' then
+  cid=nullif(d->>'clientId','')::bigint;vid=nullif(d->>'vehicleId','')::bigint;
+  select * into c from clients where id=cid;
+  if not found then raise exception 'Selecione ou cadastre o cliente.';end if;
+  if vid is not null and not exists(select 1 from vehicles where id=vid and client_id=cid) then raise exception 'O veículo selecionado não pertence a este cliente.';end if;
+  pricing=ms_quote_pricing(d->'calculation');
+  if rid is null then
+   insert into quotes(client_id,vehicle_id,date,valid_until,calculation,client,phone,service,amount_cents,notes,terms)
+   values(cid,vid,coalesce(nullif(d->>'date','')::date,current_date),nullif(d->>'validUntil','')::date,pricing->'calculation',c.name,c.phone,pricing->>'service',(pricing->>'amountCents')::integer,ms_text(d->>'notes',4000,'as observações internas'),ms_text(d->>'terms',3000,'as condições')) returning id into rid;
+   perform ms_log('quote',rid::text,'criado','{}'::jsonb);
+  else
+   select * into q from quotes where id=rid for update;
+   if not found then raise exception 'Orçamento não encontrado.';end if;
+   if q.status<>'pendente' then raise exception 'Somente orçamentos pendentes podem ser editados. Este já foi %.',q.status;end if;
+   update quotes set client_id=cid,vehicle_id=vid,date=coalesce(nullif(d->>'date','')::date,date),valid_until=nullif(d->>'validUntil','')::date,calculation=pricing->'calculation',client=c.name,phone=c.phone,service=pricing->>'service',amount_cents=(pricing->>'amountCents')::integer,notes=ms_text(d->>'notes',4000,'as observações internas'),terms=ms_text(d->>'terms',3000,'as condições') where id=rid;
+   update incomes set client_id=cid,client=c.name,service=pricing->>'service',amount_cents=(pricing->>'amountCents')::integer where quote_id=rid and status='pendente';
+   perform ms_log('quote',rid::text,'editado',jsonb_build_object('total_anterior',q.amount_cents,'total',(pricing->>'amountCents')::integer));
+  end if;
+  return jsonb_build_object('id',rid);
+ end if;
+
+ if p_action='quote_approve' then
+  select * into q from quotes where id=rid for update;
+  if not found then raise exception 'Orçamento não encontrado.';end if;
+  if q.status='aprovado' then raise exception 'Este orçamento já está aprovado (%).',case q.decision_source when 'cliente_link' then 'pelo cliente, pelo link' else 'no painel' end;end if;
+  update quotes set status='aprovado',decision_source='interno',decided_at=now(),decided_by=auth.uid(),decision_note=ms_text(d->>'note',1000,'a observação') where id=rid;
+  perform ms_ensure_receivable(rid);
+  perform ms_log('quote',rid::text,'aprovado_interno',jsonb_build_object('observacao',coalesce(d->>'note',''),'status_anterior',q.status));
+  if d ? 'schedule' and jsonb_typeof(d->'schedule')='object' then
+   aid=ms_schedule_quote(rid,d->'schedule');
+   if coalesce((d->>'openWorkOrder')::boolean,false) then num=ms_open_work_order(aid,d->>'responsible');end if;
+  end if;
+  return jsonb_build_object('id',rid,'appointment_id',aid,'work_order_number',num);
+ end if;
+
+ if p_action='quote_refuse' then
+  select * into q from quotes where id=rid for update;
+  if not found then raise exception 'Orçamento não encontrado.';end if;
+  if exists(select 1 from incomes where quote_id=rid and status='recebido') or exists(select 1 from appointments where quote_id=rid and status='concluido') then raise exception 'Esse orçamento possui pagamento ou serviço concluído.';end if;
+  update quotes set status='recusado',decision_source='interno',decided_at=now(),decided_by=auth.uid(),decision_note=ms_text(d->>'note',1000,'o motivo') where id=rid;
+  update appointments set status='cancelado' where quote_id=rid and status='agendado';
+  update incomes set status='cancelado' where quote_id=rid and status='pendente';
+  update work_orders set status='cancelado' where appointment_id in(select id from appointments where quote_id=rid) and status not in('concluido','entregue');
+  perform ms_log('quote',rid::text,'recusado_interno',jsonb_build_object('motivo',coalesce(d->>'note',''),'status_anterior',q.status));
+  return jsonb_build_object('id',rid);
+ end if;
+
+ if p_action='quote_schedule' then
+  aid=ms_schedule_quote(rid,d);
+  if coalesce((d->>'openWorkOrder')::boolean,false) then num=ms_open_work_order(aid,d->>'responsible');end if;
+  return jsonb_build_object('appointment_id',aid,'work_order_number',num);
+ end if;
+
+ if p_action='appointment_reschedule' then
+  select * into a from appointments where id=rid for update;
+  if not found then raise exception 'Agendamento não encontrado.';end if;
+  if a.status='concluido' then raise exception 'Atendimento concluído não pode ser reagendado.';end if;
+  if a.quote_id is not null then aid=ms_schedule_quote(a.quote_id,d||jsonb_build_object('location',coalesce(d->>'location',a.location)));return jsonb_build_object('id',aid);end if;
+  if ms_slot_taken((d->>'date')::date,(d->>'time')::time,coalesce(nullif(d->>'durationMinutes','')::integer,a.duration_minutes),rid) then raise exception 'Conflito de horário: já existe um serviço nesse intervalo.';end if;
+  update appointments set date=(d->>'date')::date,time=(d->>'time')::time,duration_minutes=coalesce(nullif(d->>'durationMinutes','')::integer,duration_minutes),location=coalesce(d->>'location',location),status='agendado',confirmed_at=null where id=rid;
+  update incomes set status='pendente',date=(d->>'date')::date where appointment_id=rid and status='cancelado';
+  update incomes set date=(d->>'date')::date where appointment_id=rid and status='pendente';
+  perform ms_log('appointment',rid::text,'reagendado',jsonb_build_object('data',d->>'date','hora',d->>'time','anterior',to_char(a.date,'YYYY-MM-DD')||' '||to_char(a.time,'HH24:MI')));
+  return jsonb_build_object('id',rid);
+ end if;
+
+ return ms_ops_b(p_action,p_data);
+end$$;
 
 create or replace function ms_public_quote(p_token uuid) returns jsonb language sql security definer set search_path=public,pg_temp as $$
  select jsonb_build_object('id',q.id,'date',q.date,'valid_until',q.valid_until,'client',q.client,'service',q.service,'amount_cents',q.amount_cents,'calculation',q.calculation,'status',q.status,'responded_at',q.public_responded_at,'decision_source',q.decision_source,'decided_at',q.decided_at,'terms',q.terms,
@@ -654,6 +676,7 @@ $$;
 
 revoke all on function ms_log(text,text,text,jsonb),ms_ensure_receivable(bigint),ms_slot_taken(date,time,integer,bigint),ms_schedule_quote(bigint,jsonb),ms_open_work_order(bigint,text),ms_vehicle_label(bigint),ms_text(text,integer,text,boolean) from public,anon,authenticated;
 revoke all on function ms_read(text,jsonb),ms_ops(text,jsonb) from public;
+revoke all on function ms_mutate_b(text,jsonb),ms_read_b(text,jsonb),ms_ops_b(text,jsonb) from public,anon,authenticated;
 grant execute on function ms_read(text,jsonb),ms_ops(text,jsonb) to authenticated;
 
 revoke all on function ms_public_quote(uuid) from public;revoke all on function ms_respond_quote(uuid,text) from public;revoke all on function ms_services() from public;revoke all on function ms_dashboard(text) from public;revoke all on function ms_query(text,jsonb) from public;revoke all on function ms_mutate(text,jsonb) from public;grant execute on function ms_public_quote(uuid),ms_respond_quote(uuid,text) to anon,authenticated,service_role;grant execute on function ms_services(),ms_dashboard(text),ms_query(text,jsonb),ms_mutate(text,jsonb) to authenticated;
