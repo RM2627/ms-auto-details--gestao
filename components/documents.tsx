@@ -4,11 +4,11 @@ import { ArrowLeft, Printer } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { PrivateImage } from "@/components/inspections";
 import { VehicleDiagram, damageLabel, regionLabel } from "@/components/vehicle-diagram";
-import { brl, dateBR, dateTimeBR, decisionLabel, errorMessage, hhmm, paymentLabels, plateLabel, read, vehicleName, workOrderLabel, type ClientRow, type InspectionDetail, type QuoteDetail, type Settings, type Vehicle, type WorkOrderDetail } from "@/lib/gestao";
+import { brl, catalogCall, dateBR, dateTimeBR, decisionLabel, durationLabel, errorMessage, hhmm, paymentLabels, plateLabel, read, vehicleName, workOrderLabel, type CatalogData, type ClientRow, type InspectionDetail, type QuoteDetail, type Settings, type Vehicle, type WorkOrderDetail } from "@/lib/gestao";
 import { quoteLink, sitePath } from "@/lib/site-path";
 
-export type DocType = "orcamento" | "os" | "vistoria" | "comprovante";
-const titles: Record<DocType, string> = { orcamento: "Orçamento", os: "Ordem de serviço", vistoria: "Relatório de vistoria", comprovante: "Comprovante de conclusão" };
+export type DocType = "orcamento" | "os" | "vistoria" | "comprovante" | "catalogo";
+const titles: Record<DocType, string> = { orcamento: "Orçamento", os: "Ordem de serviço", vistoria: "Relatório de vistoria", comprovante: "Comprovante de conclusão", catalogo: "Catálogo de serviços" };
 const pad = (n: number | string) => String(n).padStart(4, "0");
 
 /* ------------------------- estrutura da folha ------------------------- */
@@ -20,7 +20,7 @@ function Sheet({ settings, type, number, meta, children }: { settings: Settings;
       <div className="absolute inset-y-0 right-0 w-2 bg-[#d9000f]" aria-hidden />
       <div className="relative flex items-start justify-between gap-6">
         <div><Brand name={settings.tradeName} size="md" /><p className="mt-2 max-w-sm text-[11px] text-neutral-400">{[settings.legalName, settings.document && `CNPJ/CPF ${settings.document}`].filter(Boolean).join(" · ")}</p></div>
-        <div className="relative pr-10 text-right"><p className="text-[11px] font-semibold uppercase tracking-[.25em] text-neutral-400">{titles[type]}</p><p className="mt-1 font-mono text-3xl font-bold tracking-tight">Nº {number}</p><div className="mt-1 text-[11px] text-neutral-300">{meta}</div></div>
+        <div className="relative pr-10 text-right"><p className="text-[11px] font-semibold uppercase tracking-[.25em] text-neutral-400">{titles[type]}</p>{number ? <p className="mt-1 font-mono text-3xl font-bold tracking-tight">Nº {number}</p> : null}<div className="mt-1 text-[11px] text-neutral-300">{meta}</div></div>
       </div>
     </header>
     <div className="h-1 bg-gradient-to-r from-[#d9000f] via-[#d9000f] to-neutral-950" />
@@ -117,11 +117,24 @@ function InspectionDoc({ d }: { d: InspectionDetail }) {
   </Sheet>;
 }
 
+/* ------------------------------- catálogo ------------------------------- */
+function CatalogDoc({ d, settings }: { d: CatalogData; settings: Settings }) {
+  return <Sheet settings={settings} type="catalogo" number="" meta={<p>Atualizado em {dateBR(new Date().toISOString().slice(0, 10))}</p>}>
+    {d.categories.length === 0 && <p className="text-neutral-500">Nenhum serviço disponível com preço definido.</p>}
+    {d.categories.map((c) => <section key={c.name}><H>{c.name}</H><table className="w-full border-collapse"><tbody>{c.services.map((s) => <tr key={s.name} className="doc-avoid border-b border-neutral-200 align-top"><td className="py-2.5 pr-4"><p className="font-semibold">{s.name}</p>{s.description && <p className="mt-0.5 text-[12px] text-neutral-600">{s.description}</p>}{s.estimatedMinutes ? <p className="mt-0.5 text-[11px] text-neutral-400">Tempo estimado: {durationLabel(s.estimatedMinutes)}</p> : null}</td>{d.showPrices && <td className="w-32 py-2.5 text-right text-base font-bold tabular-nums">{s.priceCents != null ? brl(s.priceCents) : ""}</td>}</tr>)}</tbody></table></section>)}
+    <p className="text-[12px] text-neutral-600">{d.showPrices ? "Valores por unidade de serviço." : "Solicite um orçamento para receber os valores."}</p>
+  </Sheet>;
+}
+
 /* --------------------------------- página --------------------------------- */
 export function DocumentPage() {
   const [state, setState] = useState<{ type: DocType; data: unknown } | null>(null), [error, setError] = useState("");
   useEffect(() => {
     const params = new URLSearchParams(window.location.search), type = params.get("tipo") as DocType, id = Number(params.get("id"));
+    if (type === "catalogo") {
+      Promise.all([catalogCall<CatalogData>("catalog", { prices: params.get("precos") !== "0" }), read<Settings>("settings")]).then(([data, settings]) => { setState({ type, data: { data, settings } }); document.title = `Catálogo de serviços — ${settings.tradeName}`; }).catch((e) => setError(errorMessage(e)));
+      return;
+    }
     if (!titles[type] || !Number.isInteger(id) || id <= 0) { setTimeout(() => setError("Documento inválido."), 0); return; }
     const action = type === "orcamento" ? "quote" : type === "vistoria" ? "inspection" : "work_order";
     read(action, { id }).then((data) => { if (!data) throw new Error("Este atendimento ainda não tem ordem de serviço."); setState({ type, data }); document.title = `${titles[type]} ${pad(id)} — MS AUTO DETAILS`; }).catch((e) => setError(errorMessage(e)));
@@ -132,6 +145,6 @@ export function DocumentPage() {
       <div className="flex items-center gap-2"><p className="hidden text-xs text-neutral-600 sm:block">No celular: Imprimir → “Salvar como PDF”, depois compartilhe o arquivo.</p><button type="button" onClick={() => window.print()} disabled={!state} className="inline-flex items-center gap-1.5 rounded-lg bg-[#d9000f] px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50"><Printer className="size-4" />Salvar PDF / Imprimir</button></div>
     </div>
     {error ? <p role="alert" className="mx-auto max-w-lg rounded-xl bg-white p-6 text-center text-red-700">{error}</p> : !state ? <p role="status" className="text-center text-neutral-600">Preparando documento…</p> :
-      state.type === "orcamento" ? <QuoteDoc d={state.data as QuoteDetail} /> : state.type === "vistoria" ? <InspectionDoc d={state.data as InspectionDetail} /> : <WorkOrderDoc d={state.data as WorkOrderDetail} receipt={state.type === "comprovante"} />}
+      state.type === "catalogo" ? <CatalogDoc d={(state.data as { data: CatalogData }).data} settings={(state.data as { settings: Settings }).settings} /> : state.type === "orcamento" ? <QuoteDoc d={state.data as QuoteDetail} /> : state.type === "vistoria" ? <InspectionDoc d={state.data as InspectionDetail} /> : <WorkOrderDoc d={state.data as WorkOrderDetail} receipt={state.type === "comprovante"} />}
   </main>;
 }

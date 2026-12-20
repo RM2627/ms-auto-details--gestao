@@ -27,7 +27,8 @@ export function serviceId(input: unknown) {
   return input;
 }
 
-export function groupServices(services: Service[]) {
-  const names = [...new Set([...initialServiceCategories.map((group) => group.name), ...services.map((service) => service.category)])];
-  return names.map((name) => ({ name, services: services.filter((service) => service.category === name) })).filter((group) => group.services.length);
+/** Agrupa por categoria, na ordem das categorias cadastradas (ou na ordem inicial, se não houver). */
+export function groupServices(services: Service[], order?: string[], keepEmpty = false) {
+  const names = [...new Set([...(order ?? initialServiceCategories.map((group) => group.name)), ...services.map((service) => service.category)])];
+  return names.map((name) => ({ name, services: services.filter((service) => service.category === name) })).filter((group) => keepEmpty || group.services.length);
 }

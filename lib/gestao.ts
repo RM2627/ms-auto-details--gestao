@@ -7,7 +7,7 @@ import type { QuoteCalculation } from "./quote-calculator";
 /* ------------------------------------------------------------------ */
 export type Vehicle = { id: number; clientId: number; brand: string; model: string; version: string; year: number | null; plate: string; color: string; notes: string; active: boolean };
 export type ClientRow = { id: number; name: string; phone: string; address: string; notes: string; email: string; document: string; createdAt: string; vehicles: Vehicle[]; completedCount: number; lastServiceDate: string | null; receivedCents: number };
-export type Settings = { tradeName: string; legalName: string; document: string; phone: string; email: string; address: string; instagram: string; quoteTerms: string; defaultValidityDays: number | null; warrantyTerms: string; openingTime: string | null; closingTime: string | null };
+export type Settings = { tradeName: string; legalName: string; document: string; phone: string; email: string; address: string; instagram: string; quoteTerms: string; defaultValidityDays: number | null; warrantyTerms: string; openingTime: string | null; closingTime: string | null; catalogPublic?: boolean; catalogShowPrices?: boolean };
 export type QuoteStatus = "pendente" | "aprovado" | "recusado";
 export type DecisionSource = "cliente_link" | "interno" | null;
 export type WorkOrderStatus = "aguardando" | "recebido" | "em_execucao" | "aguardando_finalizacao" | "concluido" | "entregue" | "cancelado";
@@ -144,3 +144,16 @@ export function privatePhotoUrl(id: string) {
   }
   return photoCache.get(id)!;
 }
+
+/* --------------------------- catálogo --------------------------- */
+export type ServiceCategory = { id: number; name: string; position: number; services: number };
+export type CatalogService = { name: string; description: string; estimatedMinutes: number | null; priceCents: number | null };
+export type CatalogData = {
+  company: { tradeName: string; contact: string; instagram: string; address: string; email: string } | null;
+  showPrices: boolean; categories: { name: string; services: CatalogService[] }[];
+  catalogPublic?: boolean; catalogShowPrices?: boolean;
+};
+export async function catalogCall<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
+  return camelize(await rpc("ms_catalog", { p_action: action, p_data: data })) as T;
+}
+export const durationLabel = (minutes?: number | null) => !minutes ? "" : minutes >= 60 ? `${Math.floor(minutes / 60)}h${minutes % 60 ? String(minutes % 60).padStart(2, "0") : ""}` : `${minutes} min`;
