@@ -233,6 +233,8 @@ test("Catálogo: categorias ficam disponíveis, renomeiam serviços e o link pú
   await as("authenticated", admin);
   const initial = await cat("categories");
   assert.ok(initial.some((c) => c.name === "Colchões"), "categorias iniciais disponíveis");
+  assert.equal(initial.find((c) => c.name === "Colchões").segment, "estofados");
+  assert.equal(initial.find((c) => c.name === "Lavagem e estética automotiva").segment, "automotiva");
   const { id } = await cat("category_save", { name: "Vitrificação" });
   assert.ok((await cat("categories")).some((c) => c.name === "Vitrificação" && c.services === 0), "categoria nova sem serviços já aparece");
   await assert.rejects(cat("category_save", { name: "vitrificação" }), /Já existe/);
@@ -246,16 +248,36 @@ test("Catálogo: categorias ficam disponíveis, renomeiam serviços e o link pú
   const group = doc.categories.find((c) => c.name === "Proteção de pintura");
   assert.deepEqual(group.services.map((s) => s.name), ["Vitrificação 3 anos"], "só serviços ativos com preço");
   assert.equal(group.services[0].price_cents, 90000);
-  const before = (await cat("categories")).map((c) => c.id);
+  // subir/descer troca só com a vizinha da mesma área
+  const auto = (list) => list.filter((c) => c.segment === "automotiva").map((c) => c.id);
+  const before = auto(await cat("categories"));
   await cat("category_move", { id: before[1], direction: "up" });
-  assert.equal((await cat("categories"))[0].id, before[1]);
+  assert.equal(auto(await cat("categories"))[0], before[1]);
+  const firstStof = (await cat("categories")).find((c) => c.segment === "estofados");
+  await cat("category_move", { id: firstStof.id, direction: "up" });
+  assert.equal((await cat("categories")).find((c) => c.segment === "estofados").id, firstStof.id, "não pula para a outra área");
   await cat("catalog_settings", { public: true, showPrices: false });
+  assert.ok((await cat("catalog", { segment: "estofados" })).categories.every((c) => c.segment === "estofados"));
   await as("anon");
   doc = await call("ms_public_catalog");
+  const onlyCars = await call("ms_public_catalog", ["automotiva"], ["text"]);
+  assert.ok(onlyCars.categories.length > 0 && onlyCars.categories.every((c) => c.segment === "automotiva"));
   assert.equal(doc.show_prices, false);
   assert.equal(doc.categories.find((c) => c.name === "Proteção de pintura").services[0].price_cents ?? null, null, "preço oculto");
   assert.equal(JSON.stringify(doc).includes("Serviço oculto"), false);
   await as("authenticated", admin);
   const empty = (await cat("categories")).find((c) => c.services === 0);
   if (empty) await cat("category_delete", { id: empty.id });
+});
+
+test("Foto do serviço: caminho validado e exibido no catálogo", async () => {
+  const { as, admin, call, mutate } = await createDatabase();
+  const cat = (a, d = {}) => call("ms_catalog", [a, JSON.stringify(d)], ["text", "jsonb"]);
+  await as("authenticated", admin);
+  const { record } = { record: await mutate("service_create", { data: { name: "Com foto", category: "Colchões", priceCents: 100 } }) };
+  const path = `s${record.id}/${randomUUID()}.jpg`;
+  await assert.rejects(cat("service_image", { id: record.id, path: "s999/x.jpg" }), /Imagem inválida/);
+  assert.equal((await cat("service_image", { id: record.id, path })).old, "");
+  assert.equal((await cat("catalog")).categories.find((c) => c.name === "Colchões").services.find((s) => s.name === "Com foto").image_path, path);
+  assert.equal((await cat("service_image", { id: record.id, path: "" })).old, path);
 });

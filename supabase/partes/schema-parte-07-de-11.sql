@@ -1,5 +1,5 @@
 -- MS AUTO DETAILS — PARTE 7 de 11. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
-begin;
+
 -- Leitura administrativa da nova interface.
 -- ms_read foi dividida em duas partes (ms_read e ms_read_b) só para caber no SQL Editor; o comportamento é o mesmo.
 create or replace function ms_read_b(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
@@ -69,5 +69,3 @@ begin
 
  raise exception 'Consulta inválida.';
 end$$;
-commit;
--- FIM DA PARTE 7 de 11

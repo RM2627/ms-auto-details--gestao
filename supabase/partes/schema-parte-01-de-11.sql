@@ -1,6 +1,6 @@
 -- MS AUTO DETAILS — PARTE 1 de 11. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
-begin;
 -- MS AUTO DETAILS — execute uma vez no SQL Editor do Supabase.
+begin;
 create extension if not exists pgcrypto;
 -- Authorization is checked inside PostgreSQL, never only in the interface.
 create table if not exists ms_admin_users(user_id uuid primary key references auth.users(id) on delete cascade);
@@ -69,5 +69,3 @@ alter table quotes add column if not exists decided_at timestamptz;
 alter table quotes add column if not exists decided_by uuid;
 alter table quotes add column if not exists decision_note text not null default '';
 alter table quotes add column if not exists terms text not null default '';
-commit;
--- FIM DA PARTE 1 de 11

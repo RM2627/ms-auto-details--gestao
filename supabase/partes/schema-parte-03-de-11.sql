@@ -1,5 +1,5 @@
 -- MS AUTO DETAILS — PARTE 3 de 11. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
-begin;
+
 create or replace function ms_query(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$declare result jsonb;month_start date;month_end date;rid bigint;begin perform ms_require_admin();
  if p_action='catalog' then return jsonb_build_object('clients',coalesce((select jsonb_agg(to_jsonb(c) order by name)from clients c),'[]'::jsonb),'products',coalesce((select jsonb_agg(to_jsonb(p)order by name)from products p),'[]'::jsonb),'vehicles',coalesce((select jsonb_agg(to_jsonb(v)order by v.model)from vehicles v where v.active),'[]'::jsonb));end if;
  if p_action='financial' then month_start=((p_data->>'month')||'-01')::date;month_end=month_start+interval '1 month';return jsonb_build_object('received_cents',coalesce((select sum(amount_cents)from incomes where status='recebido'and date>=month_start and date<month_end),0),'received_count',(select count(*)from incomes where status='recebido'and date>=month_start and date<month_end),'spent_cents',coalesce((select sum(amount_cents)from expenses where status='pago'and date>=month_start and date<month_end),0),'expense_count',(select count(*)from expenses where status='pago'and date>=month_start and date<month_end),'pending_cents',coalesce((select sum(amount_cents)from incomes where status='pendente'and date>=month_start and date<month_end),0),'chart',(select jsonb_agg(jsonb_build_object('month',to_char(m,'Mon'),'ganhos',coalesce((select sum(amount_cents)/100.0 from incomes where status='recebido'and date>=m and date<m+interval'1 month'),0),'despesas',coalesce((select sum(amount_cents)/100.0 from expenses where status='pago'and date>=m and date<m+interval'1 month'),0)))from generate_series(month_start-interval'5 months',month_start,interval'1 month')m));end if;
@@ -37,5 +37,3 @@ begin
  return jsonb_build_object('calculation',c,'service',summary,'amountCents',total-discount_cents);
 end$$;
 revoke all on function ms_quote_pricing(jsonb) from public,anon,authenticated;
-commit;
--- FIM DA PARTE 3 de 11

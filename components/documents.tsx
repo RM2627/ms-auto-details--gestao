@@ -1,10 +1,11 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- fotos exibidas por endereço temporário ou público */
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, Printer } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { PrivateImage } from "@/components/inspections";
 import { VehicleDiagram, damageLabel, regionLabel } from "@/components/vehicle-diagram";
-import { brl, catalogCall, dateBR, dateTimeBR, decisionLabel, durationLabel, errorMessage, hhmm, paymentLabels, plateLabel, read, vehicleName, workOrderLabel, type CatalogData, type ClientRow, type InspectionDetail, type QuoteDetail, type Settings, type Vehicle, type WorkOrderDetail } from "@/lib/gestao";
+import { asSegment, groupBySegment, segmentLabels, brl, catalogCall, serviceImageUrl, dateBR, dateTimeBR, decisionLabel, errorMessage, hhmm, paymentLabels, plateLabel, read, vehicleName, workOrderLabel, type CatalogData, type ClientRow, type InspectionDetail, type QuoteDetail, type Settings, type Vehicle, type WorkOrderDetail } from "@/lib/gestao";
 import { quoteLink, sitePath } from "@/lib/site-path";
 
 export type DocType = "orcamento" | "os" | "vistoria" | "comprovante" | "catalogo";
@@ -119,9 +120,11 @@ function InspectionDoc({ d }: { d: InspectionDetail }) {
 
 /* ------------------------------- catálogo ------------------------------- */
 function CatalogDoc({ d, settings }: { d: CatalogData; settings: Settings }) {
-  return <Sheet settings={settings} type="catalogo" number="" meta={<p>Atualizado em {dateBR(new Date().toISOString().slice(0, 10))}</p>}>
+  const area = asSegment(d.segment), photos = d.categories.some((g) => g.services.some((x) => x.imagePath));
+  return <Sheet settings={settings} type="catalogo" number="" meta={<>{area && <p className="font-semibold">{segmentLabels[area]}</p>}<p>Atualizado em {dateBR(new Date().toISOString().slice(0, 10))}</p></>}>
     {d.categories.length === 0 && <p className="text-neutral-500">Nenhum serviço disponível com preço definido.</p>}
-    {d.categories.map((c) => <section key={c.name}><H>{c.name}</H><table className="w-full border-collapse"><tbody>{c.services.map((s) => <tr key={s.name} className="doc-avoid border-b border-neutral-200 align-top"><td className="py-2.5 pr-4"><p className="font-semibold">{s.name}</p>{s.description && <p className="mt-0.5 text-[12px] text-neutral-600">{s.description}</p>}{s.estimatedMinutes ? <p className="mt-0.5 text-[11px] text-neutral-400">Tempo estimado: {durationLabel(s.estimatedMinutes)}</p> : null}</td>{d.showPrices && <td className="w-32 py-2.5 text-right text-base font-bold tabular-nums">{s.priceCents != null ? brl(s.priceCents) : ""}</td>}</tr>)}</tbody></table></section>)}
+    {groupBySegment(d.categories).map((g) => <div key={g.segment}>{!area && <h2 className="doc-avoid mb-1 mt-6 border-b-2 border-neutral-900 pb-1 text-[15px] font-black uppercase tracking-wide first:mt-0">{segmentLabels[g.segment]}</h2>}
+    {g.categories.map((c) => <section key={c.name}><H>{c.name}</H><table className="w-full border-collapse"><tbody>{c.services.map((s) => <tr key={s.name} className="doc-avoid border-b border-neutral-200 align-top">{photos && <td className="w-20 py-2.5 pr-3">{s.imagePath ? <img src={serviceImageUrl(s.imagePath)} alt="" className="size-16 rounded-lg object-cover" /> : null}</td>}<td className="py-2.5 pr-4"><p className="font-semibold">{s.name}</p>{s.description && <p className="mt-0.5 text-[12px] text-neutral-600">{s.description}</p>}</td>{d.showPrices && <td className="w-32 py-2.5 text-right text-base font-bold tabular-nums">{s.priceCents != null ? brl(s.priceCents) : ""}</td>}</tr>)}</tbody></table></section>)}</div>)}
     <p className="text-[12px] text-neutral-600">{d.showPrices ? "Valores por unidade de serviço." : "Solicite um orçamento para receber os valores."}</p>
   </Sheet>;
 }
@@ -132,7 +135,7 @@ export function DocumentPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search), type = params.get("tipo") as DocType, id = Number(params.get("id"));
     if (type === "catalogo") {
-      Promise.all([catalogCall<CatalogData>("catalog", { prices: params.get("precos") !== "0" }), read<Settings>("settings")]).then(([data, settings]) => { setState({ type, data: { data, settings } }); document.title = `Catálogo de serviços — ${settings.tradeName}`; }).catch((e) => setError(errorMessage(e)));
+      Promise.all([catalogCall<CatalogData>("catalog", { prices: params.get("precos") !== "0", ...(asSegment(params.get("area")) ? { segment: params.get("area") } : {}) }), read<Settings>("settings")]).then(([data, settings]) => { setState({ type, data: { data, settings } }); document.title = `Catálogo de serviços${asSegment(params.get("area")) ? ` — ${segmentLabels[asSegment(params.get("area"))!]}` : ""} — ${settings.tradeName}`; }).catch((e) => setError(errorMessage(e)));
       return;
     }
     if (!titles[type] || !Number.isInteger(id) || id <= 0) { setTimeout(() => setError("Documento inválido."), 0); return; }

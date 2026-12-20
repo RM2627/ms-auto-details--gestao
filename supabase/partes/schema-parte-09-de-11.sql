@@ -1,5 +1,5 @@
 -- MS AUTO DETAILS — PARTE 9 de 11. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
-begin;
+
 -- Alterações administrativas da nova interface.
 -- ms_ops foi dividida em duas partes (ms_ops e ms_ops_b) só para caber no SQL Editor; o comportamento é o mesmo.
 create or replace function ms_ops_b(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
@@ -166,5 +166,3 @@ begin
  end if;
  raise exception 'Operação inválida: %',p_action;
 end$$;
-commit;
--- FIM DA PARTE 9 de 11

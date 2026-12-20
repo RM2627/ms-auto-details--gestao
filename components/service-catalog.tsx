@@ -1,7 +1,8 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- fotos dos serviços vêm do Storage público */
 
-import { useState, type FormEvent } from "react";
-import { LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
+import { ImagePlus, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,7 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Segmented, useLoad } from "@/components/kit";
 import { useGestao } from "@/components/gestao-context";
 import { CatalogSharePanel, CategoryManager } from "@/components/catalog-tools";
-import { catalogCall, type ServiceCategory } from "@/lib/gestao";
+import { catalogCall, removeServiceImage, serviceImageUrl, uploadServiceImage, type ServiceCategory } from "@/lib/gestao";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -35,6 +36,9 @@ export function ServiceForm({ service, categories, onSaved, onCancel }: { servic
   const [name, setName] = useState(service?.name ?? "");
   const [category, setCategory] = useState(service?.category ?? categories[0] ?? initialServiceCategories[0].name);
   const [newCategory, setNewCategory] = useState(false);
+  const [imageFile, setImageFile] = useState<File | null>(null), [removeImage, setRemoveImage] = useState(false);
+  const [preview, setPreview] = useState(service?.imagePath ? serviceImageUrl(service.imagePath) : "");
+  const imageInput = useRef<HTMLInputElement>(null);
   const [price, setPrice] = useState(service?.priceCents == null ? "" : (service.priceCents / 100).toFixed(2).replace(".", ","));
   const [description, setDescription] = useState(service?.description ?? "");
   const [minutes, setMinutes] = useState(service?.estimatedMinutes ? String(service.estimatedMinutes) : "");
@@ -49,7 +53,10 @@ export function ServiceForm({ service, categories, onSaved, onCancel }: { servic
     try {
       const data = serviceInput({ name, category, priceCents: parseMoneyInput(price) });
       if (minutes && (!/^\d+$/.test(minutes) || Number(minutes) < 5 || Number(minutes) > 2880)) throw new Error("Informe o tempo estimado em minutos (5 a 2.880).");
-      await requestCatalog(service ? "PATCH" : "POST", { ...(service ? { id: service.id } : {}), data: { ...data, description: description.trim(), estimatedMinutes: minutes, active, notes: notes.trim() } });
+      const saved = await requestCatalog(service ? "PATCH" : "POST", { ...(service ? { id: service.id } : {}), data: { ...data, description: description.trim(), estimatedMinutes: minutes, active, notes: notes.trim() } });
+      const id = service?.id ?? Number(saved?.record?.id);
+      if (imageFile && id) await uploadServiceImage(id, imageFile);
+      else if (removeImage && service?.imagePath) await removeServiceImage(service.id);
       await onSaved();
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Não foi possível salvar o serviço."); }
     finally { setSaving(false); }
@@ -61,6 +68,11 @@ export function ServiceForm({ service, categories, onSaved, onCancel }: { servic
         : <select id="service-category" required className="h-10 w-full rounded-md border border-input bg-white px-3 text-sm" value={categories.includes(category) ? category : ""} onChange={(event) => { if (event.target.value === "__nova__") { setNewCategory(true); setCategory(""); } else setCategory(event.target.value); }}>{!categories.includes(category) && <option value="" disabled>Selecione</option>}{categories.map((item) => <option key={item} value={item}>{item}</option>)}<option value="__nova__">+ Nova categoria…</option></select>}
         <p className="text-xs text-neutral-500">{newCategory ? "A categoria é criada junto com o serviço e fica disponível para os próximos." : "Gerencie a lista em Categorias."}</p></div>
       <div className="space-y-2"><Label htmlFor="service-price">Preço fixo por unidade (R$)</Label><Input id="service-price" required inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="Informe o seu preço" /></div>
+      <div className="space-y-2"><Label>Foto do serviço (opcional)</Label>
+        <input ref={imageInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; setImageFile(file); setRemoveImage(false); setPreview(URL.createObjectURL(file)); event.target.value = ""; }} />
+        <div className="flex items-center gap-3">{preview ? <img src={preview} alt="Foto do serviço" className="size-20 shrink-0 rounded-xl border object-cover" /> : <div className="grid size-20 shrink-0 place-items-center rounded-xl border border-dashed text-xs text-neutral-400">Sem foto</div>}
+          <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" onClick={() => imageInput.current?.click()}><ImagePlus />{preview ? "Trocar foto" : "Adicionar foto"}</Button>{preview && <Button type="button" variant="ghost" size="sm" className="text-red-700" onClick={() => { setImageFile(null); setRemoveImage(true); setPreview(""); }}><Trash2 />Remover</Button>}</div></div>
+        <p className="text-xs text-neutral-500">Aparece no catálogo para clientes. A foto é reduzida automaticamente.</p></div>
       <div className="space-y-2"><Label htmlFor="service-description">Descrição para o cliente (opcional)</Label><Textarea id="service-description" maxLength={1000} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="O que está incluído. Entra automaticamente no orçamento." /></div>
       <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label htmlFor="service-minutes">Tempo estimado (min)</Label><Input id="service-minutes" inputMode="numeric" value={minutes} onChange={(event) => setMinutes(event.target.value)} placeholder="Ex.: 120" /></div><label className="flex items-end gap-2 pb-2 text-sm"><Checkbox checked={active} onCheckedChange={(c) => setActive(c === true)} />Disponível para orçamentos</label></div>
       <div className="space-y-2"><Label htmlFor="service-notes">Observações internas (opcional)</Label><Input id="service-notes" maxLength={1000} value={notes} onChange={(event) => setNotes(event.target.value)} /></div>
@@ -106,7 +118,7 @@ export function ServiceCatalog({ services, loading, error, onReload }: { service
         : services.length === 0 ? <p className="rounded-xl border border-dashed border-neutral-300 p-8 text-center text-neutral-500">Nenhum serviço cadastrado. Use Novo serviço para começar.</p>
           : <>
             {services.some((service) => service.priceCents === null) && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">Seus serviços anteriores estão aqui. Defina os preços para selecioná-los nos orçamentos. Nenhum valor foi presumido.</p>}
-            {groupServices(services, categoryNames.length ? categoryNames : undefined).map((group) => <section key={group.name} className="space-y-3"><h2 className="text-lg font-semibold">{group.name}</h2><div className="grid gap-3 xl:grid-cols-2">{group.services.map((service) => <article key={service.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-4"><div className="min-w-0 flex-1 basis-44"><h3 className="break-words font-medium">{service.name}</h3><p className={`mt-1 text-sm ${service.priceCents === null ? "text-amber-700" : "font-semibold text-neutral-950"}`}>{service.priceCents === null ? "Preço a definir" : `${brl(service.priceCents)} por unidade`}{service.estimatedMinutes ? <span className="font-normal text-neutral-500"> · ~{service.estimatedMinutes >= 60 ? `${Math.floor(service.estimatedMinutes / 60)}h${service.estimatedMinutes % 60 ? String(service.estimatedMinutes % 60).padStart(2, "0") : ""}` : `${service.estimatedMinutes} min`}</span> : null}{service.active === false && <span className="ml-2 rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-500">Indisponível</span>}</p>{service.description && <p className="mt-1 line-clamp-2 text-xs text-neutral-500">{service.description}</p>}</div><div className="flex gap-2"><Button variant="outline" size="sm" aria-label={`Editar ${service.name}`} onClick={() => { setNotice(""); setEditing(service); }}><Pencil />{service.priceCents === null ? "Definir preço" : "Editar"}</Button><Button variant="ghost" size="icon" aria-label={`Remover ${service.name}`} className="text-neutral-500 hover:text-red-700" onClick={() => { setRemoveError(""); setRemoving(service); }}><Trash2 /></Button></div></article>)}</div></section>)}
+            {groupServices(services, categoryNames.length ? categoryNames : undefined).map((group) => <section key={group.name} className="space-y-3"><h2 className="text-lg font-semibold">{group.name}</h2><div className="grid gap-3 xl:grid-cols-2">{group.services.map((service) => <article key={service.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-4">{service.imagePath ? <img src={serviceImageUrl(service.imagePath)} alt="" loading="lazy" className="size-14 shrink-0 rounded-lg border object-cover" /> : null}<div className="min-w-0 flex-1 basis-44"><h3 className="break-words font-medium">{service.name}</h3><p className={`mt-1 text-sm ${service.priceCents === null ? "text-amber-700" : "font-semibold text-neutral-950"}`}>{service.priceCents === null ? "Preço a definir" : `${brl(service.priceCents)} por unidade`}{service.estimatedMinutes ? <span className="font-normal text-neutral-500"> · ~{service.estimatedMinutes >= 60 ? `${Math.floor(service.estimatedMinutes / 60)}h${service.estimatedMinutes % 60 ? String(service.estimatedMinutes % 60).padStart(2, "0") : ""}` : `${service.estimatedMinutes} min`}</span> : null}{service.active === false && <span className="ml-2 rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-500">Indisponível</span>}</p>{service.description && <p className="mt-1 line-clamp-2 text-xs text-neutral-500">{service.description}</p>}</div><div className="flex gap-2"><Button variant="outline" size="sm" aria-label={`Editar ${service.name}`} onClick={() => { setNotice(""); setEditing(service); }}><Pencil />{service.priceCents === null ? "Definir preço" : "Editar"}</Button><Button variant="ghost" size="icon" aria-label={`Remover ${service.name}`} className="text-neutral-500 hover:text-red-700" onClick={() => { setRemoveError(""); setRemoving(service); }}><Trash2 /></Button></div></article>)}</div></section>)}
           </>}
     </>}
     <Dialog open={editing !== undefined} onOpenChange={(open) => { if (!open) setEditing(undefined); }}><DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl"><DialogHeader><DialogTitle>{editing ? "Editar serviço" : "Novo serviço"}</DialogTitle><DialogDescription>Defina o valor base para os próximos orçamentos.</DialogDescription></DialogHeader>{editing !== undefined && <ServiceForm key={editing?.id ?? "new"} service={editing} categories={categories} onCancel={() => setEditing(undefined)} onSaved={async () => { setEditing(undefined); setNotice("Serviço salvo. O novo preço está disponível para os próximos orçamentos."); await onReload(); }} />}</DialogContent></Dialog>

@@ -146,14 +146,47 @@ export function privatePhotoUrl(id: string) {
 }
 
 /* --------------------------- catálogo --------------------------- */
-export type ServiceCategory = { id: number; name: string; position: number; services: number };
-export type CatalogService = { name: string; description: string; estimatedMinutes: number | null; priceCents: number | null };
+export type CatalogSegment = "automotiva" | "estofados";
+export const segmentLabels: Record<CatalogSegment, string> = { automotiva: "Estética automotiva", estofados: "Higienização de estofados" };
+export const asSegment = (v: unknown): CatalogSegment | null => v === "automotiva" || v === "estofados" ? v : null;
+export type ServiceCategory = { id: number; name: string; position: number; services: number; segment: CatalogSegment };
+export type CatalogService = { name: string; description: string; imagePath: string; priceCents: number | null };
 export type CatalogData = {
   company: { tradeName: string; contact: string; instagram: string; address: string; email: string } | null;
-  showPrices: boolean; categories: { name: string; services: CatalogService[] }[];
+  showPrices: boolean; segment?: CatalogSegment | null; categories: { name: string; segment: CatalogSegment; services: CatalogService[] }[];
   catalogPublic?: boolean; catalogShowPrices?: boolean;
 };
 export async function catalogCall<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
   return camelize(await rpc("ms_catalog", { p_action: action, p_data: data })) as T;
 }
+/** Agrupa as categorias do catálogo por área, mantendo a ordem (automotiva primeiro). */
+export function groupBySegment(categories: CatalogData["categories"]) {
+  const out: { segment: CatalogSegment; categories: CatalogData["categories"] }[] = [];
+  for (const c of categories) { const seg = asSegment(c.segment) ?? "automotiva"; const last = out[out.length - 1]; if (last && last.segment === seg) last.categories.push(c); else out.push({ segment: seg, categories: [c] }); }
+  return out;
+}
 export const durationLabel = (minutes?: number | null) => !minutes ? "" : minutes >= 60 ? `${Math.floor(minutes / 60)}h${minutes % 60 ? String(minutes % 60).padStart(2, "0") : ""}` : `${minutes} min`;
+
+/* ------------------------ fotos dos serviços ------------------------ */
+/** Endereço público da foto do serviço (bucket só de leitura pública). */
+export function serviceImageUrl(path?: string | null) {
+  if (!path) return "";
+  return `${(process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "")}/storage/v1/object/public/service-images/${path}`;
+}
+/** Envia a foto (reduzida para até 1200 px), liga ao serviço e apaga a anterior. */
+export async function uploadServiceImage(serviceId: number, file: File) {
+  const blob = await compressImage(file, 1200, 0.8);
+  if (blob.size > 2 * 1024 * 1024) throw new Error("A foto ficou maior que 2 MB. Tente outra.");
+  const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
+  const path = `s${serviceId}/${crypto.randomUUID()}.${ext}`;
+  await request(`storage/v1/object/service-images/${path}`, { method: "POST", headers: { "Content-Type": blob.type || "image/jpeg", "x-upsert": "false" }, body: blob });
+  try {
+    const { old } = await catalogCall<{ old: string }>("service_image", { id: serviceId, path });
+    if (old) await request(`storage/v1/object/service-images/${old}`, { method: "DELETE" }).catch(() => {});
+  } catch (error) { await request(`storage/v1/object/service-images/${path}`, { method: "DELETE" }).catch(() => {}); throw error; }
+  return path;
+}
+export async function removeServiceImage(serviceId: number) {
+  const { old } = await catalogCall<{ old: string }>("service_image", { id: serviceId, path: "" });
+  if (old) await request(`storage/v1/object/service-images/${old}`, { method: "DELETE" }).catch(() => {});
+}

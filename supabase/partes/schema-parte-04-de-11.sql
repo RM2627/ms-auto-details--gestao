@@ -1,5 +1,5 @@
 -- MS AUTO DETAILS — PARTE 4 de 11. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
-begin;
+
 -- ms_mutate foi dividida em duas partes (ms_mutate e ms_mutate_b) só para caber no SQL Editor; o comportamento é o mesmo.
 create or replace function ms_mutate_b(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$declare d jsonb:=coalesce(p_data->'data','{}'::jsonb);rid bigint:=case when coalesce(p_data->>'id','') ~ '^[0-9]+$' then (p_data->>'id')::bigint else null end;cid bigint;qid bigint;aid bigint;iid bigint;eid bigint;pid bigint;qty bigint;price integer;rec record;op uuid;begin perform ms_require_admin(); perform pg_advisory_xact_lock(9020101); select null::text name,''::text phone,''::text address into rec;
  if nullif(d->>'clientId','')is not null then cid=(d->>'clientId')::bigint;select id,name,phone,address into rec from clients where id=cid;if not found then raise exception'Cliente não encontrado.';end if;end if;
@@ -16,5 +16,3 @@ create or replace function ms_mutate_b(p_action text,p_data jsonb default '{}'::
  if p_action='operation_photo_add'then d=p_data->'data';if (select count(*)from job_photos where appointment_id=(d->>'appointmentId')::bigint)>=12 or (d->>'size')::integer not between 12 and 5242880 or d->>'contentType' not in('image/jpeg','image/png','image/webp') or d->>'objectKey'<>((d->>'appointmentId')||'/'||(d->>'id')) then raise exception'Confira a foto e o limite de 12 fotos por serviço.';end if;insert into job_photos(id,appointment_id,stage,object_key,content_type,size)values((d->>'id')::uuid,(d->>'appointmentId')::bigint,d->>'stage',d->>'objectKey',d->>'contentType',(d->>'size')::integer);return'{}';end if;
  if p_action='operation_photo_delete'then delete from job_photos where id=(p_data->>'id')::uuid;return'{}';end if;
  raise exception'Operação inválida: %',p_action;end$$;
-commit;
--- FIM DA PARTE 4 de 11

@@ -37,7 +37,7 @@ if (fresh) {
 
 let queue = Promise.resolve();
 const serial = (fn) => (queue = queue.then(fn, fn));
-const ARG_TYPES = { p_action: "text", p_data: "jsonb", p_month: "text", p_token: "uuid", p_decision: "text" };
+const ARG_TYPES = { p_action: "text", p_data: "jsonb", p_month: "text", p_token: "uuid", p_decision: "text", p_area: "text" };
 const ALLOWED = new Set(["ms_is_admin", "ms_services", "ms_dashboard", "ms_query", "ms_mutate", "ms_public_quote", "ms_respond_quote", "ms_read", "ms_ops", "ms_catalog", "ms_public_catalog"]);
 const tokens = new Map();
 
@@ -88,6 +88,15 @@ http.createServer(async (req, res) => {
         } finally { await db.exec("reset role"); }
       });
       return send(res, 200, result);
+    }
+    const service = url.pathname.match(/^\/storage\/v1\/object\/(public\/)?service-images\/(s\d+\/[0-9a-f-]{36}\.(jpg|png|webp))$/);
+    if (service) {
+      const file = path.join(dataDir, "fotos", "servico__" + service[2].replace("/", "__"));
+      if (req.method === "GET" && service[1]) { if (!existsSync(file)) return send(res, 404, { message: "Imagem não encontrada" }); return send(res, 200, readFileSync(file), service[3] === "png" ? "image/png" : service[3] === "webp" ? "image/webp" : "image/jpeg"); }
+      const allowed = await serial(async () => { await asUser(uid); try { return (await db.query("select ms_is_admin() ok")).rows[0].ok; } catch { return false; } finally { await db.exec("reset role"); } });
+      if (!allowed) return send(res, 403, { message: "Sem permissão" });
+      if (req.method === "POST") { writeFileSync(file, await body(req)); return send(res, 200, { Key: service[2] }); }
+      if (req.method === "DELETE") { if (existsSync(file)) unlinkSync(file); return send(res, 200, {}); }
     }
     const object = url.pathname.match(/^\/storage\/v1\/object\/(authenticated\/)?job-photos\/(.+)$/);
     if (object) {

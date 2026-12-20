@@ -1,5 +1,5 @@
 -- MS AUTO DETAILS — PARTE 6 de 11. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
-begin;
+
 create or replace function ms_ensure_receivable(p_quote bigint) returns bigint language plpgsql security definer set search_path=public,pg_temp as $$
 declare iid bigint;
 begin
@@ -59,5 +59,3 @@ end$$;
 create or replace function ms_vehicle_label(p_id bigint) returns text language sql stable security definer set search_path=public,pg_temp as $$
  select concat_ws(' ',nullif(brand,''),model,nullif(version,''),year::text) from vehicles where id=p_id;
 $$;
-commit;
--- FIM DA PARTE 6 de 11
