@@ -62,6 +62,13 @@ export function VehicleDiagram({ counts = {}, selected, onSelect, compact = fals
           strokeWidth={active ? 2.5 : 1.4}><title>{shape.label}</title></path>;
       })}
       {exteriorShapes.filter((s) => counts[s.code]).map(({ code, c: [x, y] }) => <g key={`badge-${code}`} pointerEvents="none"><circle cx={x} cy={y} r="9" className="fill-red-700" /><text x={x} y={y + 3.5} textAnchor="middle" className="fill-white text-[10px] font-bold">{counts[code]}</text></g>)}
+      {(() => {
+        const shape = selected ? exteriorShapes.find((item) => item.code === selected) : null;
+        if (!shape) return null;
+        const width = Math.min(280, shape.label.length * 6.4 + 20), x = Math.min(296 - width, Math.max(4, shape.c[0] - width / 2)), y = shape.c[1] < 60 ? shape.c[1] + 16 : shape.c[1] - 34;
+        return <g pointerEvents="none" aria-hidden="true"><rect x={x} y={y} width={width} height={22} rx={11} className="fill-neutral-950" opacity={0.92} /><text x={x + width / 2} y={y + 15} textAnchor="middle" className="fill-white text-[11px] font-semibold">{shape.label}</text></g>;
+      })()}
     </svg>
+    {interactive && <figcaption aria-live="polite" className={`mt-2 rounded-xl px-3 py-2 text-center text-sm font-semibold ${selected ? "bg-red-50 text-red-800" : "bg-neutral-50 text-neutral-500"}`}>{selected ? `Peça selecionada: ${regionLabel(selected)}` : "Toque numa peça para ver o nome e marcar avarias"}</figcaption>}
   </figure>;
 }

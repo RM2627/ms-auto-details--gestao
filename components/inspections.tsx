@@ -11,6 +11,7 @@ import { ClientPicker, VehiclePicker } from "@/components/pickers";
 import { useGestao } from "@/components/gestao-context";
 import { VehicleDiagram, damageKinds, damageLabel, otherRegions, regionLabel } from "@/components/vehicle-diagram";
 import { apiFetch } from "@/lib/api-client";
+import { ConfirmAction } from "@/components/operations-shared";
 import { addDays, dateBR, dateTimeBR, errorMessage, hhmm, localToday, ops, plateLabel, privatePhotoUrl, read, uploadInspectionPhoto, vehicleName, type AppointmentRow, type InspectionDetail, type InspectionRow, type PhotoRef } from "@/lib/gestao";
 import { sitePath } from "@/lib/site-path";
 
@@ -45,7 +46,7 @@ function PhotoInput({ inspectionId, region, onUploaded, label = "Fotografar" }: 
 function RegionPanel({ detail, region, onChanged, onClose }: { detail: InspectionDetail; region: string; onChanged: () => void; onClose: () => void }) {
   const [kind, setKind] = useState("risco"), [notes, setNotes] = useState(""), [busy, setBusy] = useState(false);
   const marks = detail.marks.filter((m) => m.region === region), photos = detail.photos.filter((p) => p.region === region);
-  return <div className="space-y-4 rounded-2xl border-2 border-red-600 bg-white p-4">
+  return <div id="painel-regiao" className="scroll-mt-4 space-y-4 rounded-2xl border-2 border-red-600 bg-white p-4">
     <div className="flex items-center justify-between gap-2"><p className="font-semibold">{regionLabel(region)}</p><Button variant="ghost" size="icon" aria-label="Fechar região" onClick={onClose}><X /></Button></div>
     <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Tipo de avaria">{damageKinds.map((k) => <button key={k.code} type="button" role="radio" aria-checked={kind === k.code} onClick={() => setKind(k.code)} className={`min-h-9 rounded-full border px-3 text-sm ${kind === k.code ? "border-red-700 bg-red-700 text-white" : "bg-white"}`}>{k.label}</button>)}</div>
     <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} placeholder="Detalhe (tamanho, posição...)" aria-label="Detalhe da avaria" />
@@ -56,7 +57,7 @@ function RegionPanel({ detail, region, onChanged, onClose }: { detail: Inspectio
   </div>;
 }
 
-export function InspectionEditor({ id }: { id: number }) {
+export function InspectionEditor({ id, onDeleted }: { id: number; onDeleted?: () => void }) {
   const { revision, bump, navigate } = useGestao();
   const { data, error, reload } = useLoad(() => read<InspectionDetail>("inspection", { id }), [id, revision]);
   const [region, setRegion] = useState<string | null>(null), [editing, setEditing] = useState(false), [viewing, setViewing] = useState<PhotoRef | null>(null);
@@ -68,16 +69,16 @@ export function InspectionEditor({ id }: { id: number }) {
   return <div className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl bg-neutral-50 p-3 text-sm">
       <div><p className="font-semibold">{data.client.name} · {vehicleName(data.vehicle)}{data.vehicle.plate ? ` · ${plateLabel(data.vehicle.plate)}` : ""}</p><p className="text-neutral-600">{dateTimeBR(n.inspectedAt)}{n.odometerKm != null ? ` · ${n.odometerKm.toLocaleString("pt-BR")} km` : ""}{n.fuelLevel ? ` · combustível ${n.fuelLevel}` : ""}</p>{data.appointment && <button className="text-red-700 hover:underline" onClick={() => navigate("workorders", { open: data.appointment!.id })}>Atendimento de {dateBR(data.appointment.date)} às {hhmm(data.appointment.time)}</button>}</div>
-      <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>{editing ? "Fechar dados" : "Editar dados"}</Button><Button asChild size="sm" variant="outline"><a href={sitePath(`/documento/?tipo=vistoria&id=${n.id}`)} target="_blank" rel="noopener"><FileText />Relatório PDF</a></Button></div>
+      <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>{editing ? "Fechar dados" : "Editar dados"}</Button><Button asChild size="sm" variant="outline"><a href={sitePath(`/documento/?tipo=vistoria&id=${n.id}`)} target="_blank" rel="noopener"><FileText />Relatório PDF</a></Button><ConfirmAction label="Excluir vistoria" description={`A vistoria, as ${data.marks.length} marcação(ões) e as ${data.photos.length} foto(s) serão apagadas definitivamente. A OS ligada continua existindo, só sem a vistoria. Não dá para desfazer.`} onConfirm={async () => { for (const p of data.photos) { const r = await apiFetch("/api/photos", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: p.id }) }); if (!r.ok) throw new Error((await r.json()).error || "Não foi possível apagar uma foto."); } await ops("inspection_delete", { id: n.id }); toast.success("Vistoria excluída."); bump(); onDeleted?.(); }} /></div>
     </div>
     {editing && <InspectionFields initial={data} onSaved={() => { setEditing(false); refresh(); }} />}
     <div className="grid gap-5 md:grid-cols-[300px_1fr]">
-      <div className="mx-auto w-full max-w-[300px]"><p className="mb-2 text-center text-sm text-neutral-500">Toque na região com avaria</p><VehicleDiagram counts={counts} selected={region ?? undefined} onSelect={(c) => setRegion(c === region ? null : c)} /></div>
+      <div className="mx-auto w-full max-w-[300px]"><VehicleDiagram counts={counts} selected={region ?? undefined} onSelect={(c) => { setRegion(c === region ? null : c); if (c !== region) setTimeout(() => document.getElementById("painel-regiao")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50); }} /></div>
       <div className="space-y-4">
         <div className="flex flex-wrap gap-1.5">{otherRegions.map((r) => <button key={r.code} type="button" onClick={() => setRegion(r.code === region ? null : r.code)} className={`rounded-full border px-3 py-1.5 text-sm ${region === r.code ? "border-red-700 bg-red-700 text-white" : counts[r.code] ? "border-red-300 bg-red-50 text-red-800" : "bg-white"}`}>{r.label}{counts[r.code] ? ` · ${counts[r.code]}` : ""}</button>)}</div>
         {region ? <RegionPanel detail={data} region={region} onChanged={refresh} onClose={() => setRegion(null)} /> : <div className="rounded-2xl border border-dashed p-4 text-sm text-neutral-500">Selecione uma região no desenho ou nos botões acima para marcar riscos, amassados, manchas e fotografar o detalhe.</div>}
         <div className="space-y-2"><p className="font-semibold">Fotos gerais do veículo</p><PhotoInput inspectionId={n.id} region="geral" onUploaded={refresh} label="Fotografar estado geral" /></div>
-        <div><p className="mb-2 font-semibold">Avarias registradas ({data.marks.length})</p>{data.marks.length === 0 ? <p className="text-sm text-neutral-500">Nenhuma avaria marcada.</p> : <ul className="space-y-1 text-sm">{data.marks.map((m) => <li key={m.id}><strong>{regionLabel(m.region)}</strong>: {damageLabel(m.kind)}{m.notes ? ` — ${m.notes}` : ""}</li>)}</ul>}</div>
+        <div><p className="mb-2 font-semibold">Avarias registradas ({data.marks.length})</p>{data.marks.length === 0 ? <p className="text-sm text-neutral-500">Nenhuma avaria marcada.</p> : <ul className="space-y-1 text-sm">{data.marks.map((m) => <li key={m.id}><button type="button" className="text-left hover:underline" onClick={() => setRegion(m.region)}><strong>{regionLabel(m.region)}</strong>: {damageLabel(m.kind)}{m.notes ? ` — ${m.notes}` : ""}</button></li>)}</ul>}</div>
       </div>
     </div>
     {data.photos.length > 0 && <div className="space-y-3"><p className="font-semibold">Fotografias ({data.photos.length})</p>{Object.entries(byRegion).map(([code, list]) => <div key={code}><p className="mb-1.5 text-sm text-neutral-600">{regionLabel(code)}</p><div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{list.map((p) => <button key={p.id} type="button" onClick={() => setViewing(p)} className="overflow-hidden rounded-lg"><PrivateImage id={p.id} alt={regionLabel(code)} className="aspect-square w-full" /></button>)}</div></div>)}</div>}
@@ -127,6 +128,6 @@ export function InspectionsView() {
     <Modal open={creating} onOpenChange={(o) => { setCreating(o); if (!o && params.new) navigate("inspections"); }} title="Nova vistoria de entrada" description="Primeiro os dados do veículo; em seguida, marcações e fotos." wide>
       <InspectionFields preset={preset} onSaved={(id) => { setCreating(false); setOpen(id); toast.success("Vistoria iniciada. Agora marque as avarias e fotografe."); }} />
     </Modal>
-    <Modal open={open !== null} onOpenChange={(o) => { if (!o) { setOpen(null); if (params.open || params.new) navigate("inspections"); } }} title="Vistoria do veículo" wide>{open && <InspectionEditor id={open} />}</Modal>
+    <Modal open={open !== null} onOpenChange={(o) => { if (!o) { setOpen(null); if (params.open || params.new) navigate("inspections"); } }} title="Vistoria do veículo" wide>{open && <InspectionEditor id={open} onDeleted={() => { setOpen(null); if (params.open || params.new) navigate("inspections"); }} />}</Modal>
   </div>;
 }

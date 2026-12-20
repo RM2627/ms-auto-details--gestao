@@ -119,6 +119,51 @@ begin
   return '{}'::jsonb;
  end if;
 
+
+ -- Exclusões (para corrigir cadastros e apagar testes). Registros com pagamento recebido nunca são apagados.
+ if p_action='inspection_delete' then
+  if not exists(select 1 from inspections where id=rid) then raise exception 'Vistoria não encontrada.';end if;
+  if exists(select 1 from job_photos where inspection_id=rid) then raise exception 'Remova as fotos da vistoria antes de excluí-la.';end if;
+  update work_orders set inspection_id=null where inspection_id=rid;
+  delete from inspections where id=rid;
+  perform ms_log('inspection',rid::text,'excluida','{}'::jsonb);
+  return '{}'::jsonb;
+ end if;
+
+ if p_action='vehicle_delete' then
+  if not exists(select 1 from vehicles where id=rid) then raise exception 'Veículo não encontrado.';end if;
+  if exists(select 1 from quotes where vehicle_id=rid) or exists(select 1 from appointments where vehicle_id=rid) or exists(select 1 from inspections where vehicle_id=rid) or exists(select 1 from work_orders where vehicle_id=rid) then raise exception 'Este veículo tem histórico (orçamentos, atendimentos ou vistorias). Exclua esses registros antes ou use Arquivar.';end if;
+  delete from vehicles where id=rid;
+  return '{}'::jsonb;
+ end if;
+
+ if p_action='client_delete' then
+  if not exists(select 1 from clients where id=rid) then raise exception 'Cliente não encontrado.';end if;
+  if exists(select 1 from quotes where client_id=rid) or exists(select 1 from appointments where client_id=rid) or exists(select 1 from incomes where client_id=rid) or exists(select 1 from inspections where client_id=rid) then raise exception 'Este cliente tem histórico (orçamentos, atendimentos, pagamentos ou vistorias). Exclua esses registros antes.';end if;
+  if exists(select 1 from vehicles v where v.client_id=rid and (exists(select 1 from quotes where vehicle_id=v.id) or exists(select 1 from appointments where vehicle_id=v.id) or exists(select 1 from work_orders where vehicle_id=v.id))) then raise exception 'Um veículo deste cliente ainda tem histórico.';end if;
+  delete from vehicles where client_id=rid;
+  delete from clients where id=rid;
+  return '{}'::jsonb;
+ end if;
+
+ if p_action='quote_delete' then
+  select * into q from quotes where id=rid for update;
+  if not found then raise exception 'Orçamento não encontrado.';end if;
+  select * into a from appointments where quote_id=rid;
+  if exists(select 1 from incomes where (quote_id=rid or (a.id is not null and appointment_id=a.id)) and status='recebido') then raise exception 'Este orçamento tem pagamento recebido e não pode ser excluído. Use “Marcar pendente” no ganho antes, se o recebimento foi um teste.';end if;
+  if a.id is not null and (exists(select 1 from product_usage where appointment_id=a.id) or exists(select 1 from job_costs where appointment_id=a.id) or exists(select 1 from job_photos where appointment_id=a.id)) then raise exception 'A OS deste orçamento tem fotos, consumo de produtos ou custos registrados. Remova-os antes de excluir.';end if;
+  if a.id is not null then
+   update inspections set appointment_id=null where appointment_id=a.id;
+   delete from ms_events where entity in('work_order','appointment') and entity_id=a.id::text;
+   delete from work_orders where appointment_id=a.id;
+   delete from incomes where appointment_id=a.id;
+  end if;
+  delete from incomes where quote_id=rid;
+  delete from appointments where quote_id=rid;
+  delete from ms_events where entity='quote' and entity_id=rid::text;
+  delete from quotes where id=rid;
+  return '{}'::jsonb;
+ end if;
  raise exception 'Operação inválida: %',p_action;
 end$$;
 commit;

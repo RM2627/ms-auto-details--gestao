@@ -194,3 +194,32 @@ test("Evolução: veículos, fluxos de aprovação, agenda, OS, vistoria e finan
 
   await db.close();
 });
+
+test("Exclusões: vistoria, veículo, cliente e orçamento com agenda e OS", async () => {
+  const { as, admin, ops, read, call } = await createDatabase();
+  await as("authenticated", admin);
+  const clientId = (await ops("client_save", { data: { name: "Teste exclusão" } })).id;
+  const vehicleId = (await ops("vehicle_save", { data: { clientId, model: "Carro teste" } })).id;
+  const quote = (await ops("quote_save", { data: { clientId, vehicleId, calculation: calc([{ description: "Lavagem", quantity: 1, unitPriceCents: 5000 }]) } })).id;
+  const { appointment_id } = await ops("quote_approve", { id: quote, data: { schedule: { date: "2027-01-05", time: "09:00" }, openWorkOrder: true } });
+  const inspection = (await ops("inspection_save", { data: { clientId, vehicleId, appointmentId: appointment_id } })).id;
+  await ops("inspection_mark_add", { data: { id: randomUUID(), inspectionId: inspection, region: "capo", kind: "risco" } });
+  const photo = randomUUID();
+  await ops("inspection_photo_add", { data: { id: photo, inspectionId: inspection, region: "capo", objectKey: `v${inspection}/${photo}`, contentType: "image/jpeg", size: 100 } });
+  await assert.rejects(ops("client_delete", { id: clientId }), /histórico/);
+  await assert.rejects(ops("vehicle_delete", { id: vehicleId }), /histórico/);
+  await assert.rejects(ops("inspection_delete", { id: inspection }), /fotos/);
+  await call("ms_mutate", ["operation_photo_delete", JSON.stringify({ id: photo })], ["text", "jsonb"]);
+  await ops("inspection_delete", { id: inspection });
+  assert.equal((await read("work_order", { id: appointment_id })).work_order.inspection_id, null);
+  const income = (await read("quote", { id: quote })).quote.income;
+  await call("ms_mutate", ["update_incomes", JSON.stringify({ id: income.id, status: "recebido", data: { date: "2027-01-05", paymentMethod: "pix" } })], ["text", "jsonb"]);
+  await assert.rejects(ops("quote_delete", { id: quote }), /pagamento recebido/);
+  await call("ms_mutate", ["update_incomes", JSON.stringify({ id: income.id, status: "pendente" })], ["text", "jsonb"]);
+  await ops("quote_delete", { id: quote });
+  await assert.rejects(read("quote", { id: quote }), /não encontrado/);
+  assert.equal(await read("work_order", { id: appointment_id }), null);
+  await ops("vehicle_delete", { id: vehicleId });
+  await ops("client_delete", { id: clientId });
+  assert.equal((await read("clients")).some((c) => c.id === clientId), false);
+});

@@ -9,7 +9,7 @@ import { ChoiceField, Empty, ErrorBox, Form, Loading, Modal, PageHeader, Pill, S
 import { ClientForm, VehicleForm } from "@/components/pickers";
 import { useGestao } from "@/components/gestao-context";
 import { useOperations } from "@/components/operations-shared";
-import { opsMutate } from "@/components/operations-shared";
+import { ConfirmAction, opsMutate } from "@/components/operations-shared";
 import { brl, dateBR, dateTimeBR, hhmm, ops, plateLabel, quoteStatusLabel, read, vehicleName, whatsappLink, workOrderLabel, type ClientRow, type Vehicle } from "@/lib/gestao";
 
 type ClientDetail = {
@@ -59,7 +59,7 @@ function LegacyLink({ client }: { client: ClientRow }) {
   </Form></div></details>;
 }
 
-function ClientDetailView({ id }: { id: number }) {
+function ClientDetailView({ id, onDeleted }: { id: number; onDeleted: () => void }) {
   const { revision, bump, reloadClients, navigate } = useGestao();
   const { data, error, reload } = useLoad(() => read<ClientDetail>("client", { id }), [id, revision]);
   const [tab, setTab] = useState<"historico" | "veiculos" | "dados">("historico");
@@ -75,9 +75,9 @@ function ClientDetailView({ id }: { id: number }) {
     <div className="grid grid-cols-3 gap-2 text-center text-sm"><div className="rounded-xl border p-2"><p className="font-bold">{done}</p><p className="text-xs text-neutral-500">serviços</p></div><div className="rounded-xl border p-2"><p className="font-bold">{brl(received)}</p><p className="text-xs text-neutral-500">pago</p></div><div className="rounded-xl border p-2"><p className="font-bold">{brl(open)}</p><p className="text-xs text-neutral-500">a receber</p></div></div>
     <div className="flex flex-wrap gap-2"><Button size="sm" className="bg-primary text-white hover:bg-[#b8000d]" onClick={() => navigate("quotes", { new: 1, client: c.id })}><FileText />Novo orçamento</Button><Button size="sm" variant="outline" onClick={() => navigate("inspections", { new: 1, client: c.id })}><ScanSearch />Nova vistoria</Button></div>
     <Segmented label="Seções" value={tab} onChange={setTab} options={[{ value: "historico", label: "Histórico" }, { value: "veiculos", label: `Veículos ${data.vehicles.filter((v) => v.active).length}` }, { value: "dados", label: "Dados" }]} />
-    {tab === "dados" && <><ClientForm client={c} onSaved={async () => { await reloadClients(); bump(); toast.success("Cliente atualizado."); }} /><p className="text-xs text-neutral-500">Editar o cadastro não altera nomes já impressos em orçamentos antigos.</p><LegacyLink client={c} /></>}
+    {tab === "dados" && <><ClientForm client={c} onSaved={async () => { await reloadClients(); bump(); toast.success("Cliente atualizado."); }} /><p className="text-xs text-neutral-500">Editar o cadastro não altera nomes já impressos em orçamentos antigos.</p><LegacyLink client={c} /><div className="border-t pt-4"><ConfirmAction label="Excluir cliente" description="O cliente e os veículos dele serão apagados definitivamente. Só é possível excluir quem não tem orçamentos, atendimentos, pagamentos ou vistorias — se tiver, exclua esses registros antes." onConfirm={async () => { await ops("client_delete", { id: c.id }); await reloadClients(); bump(); toast.success("Cliente excluído."); onDeleted(); }} /></div></>}
     {tab === "veiculos" && <div className="space-y-2">
-      {data.vehicles.map((v) => <div key={v.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${v.active ? "" : "opacity-60"}`}><Car className="size-5 text-neutral-400" /><div className="min-w-0 flex-1"><p className="font-medium">{vehicleName(v)}{!v.active && " (arquivado)"}</p><p className="text-sm text-neutral-500">{[plateLabel(v.plate), v.color].filter(Boolean).join(" · ") || "Sem placa"}</p></div><div className="flex gap-1"><Button size="sm" variant="outline" onClick={() => setHistory(v.id)}>Histórico</Button><Button size="sm" variant="ghost" aria-label="Editar veículo" onClick={() => setVehicleForm(v)}><Pencil /></Button><Button size="sm" variant="ghost" onClick={async () => { await ops("vehicle_archive", { id: v.id, active: !v.active }); await reloadClients(); bump(); }}>{v.active ? "Arquivar" : "Reativar"}</Button></div></div>)}
+      {data.vehicles.map((v) => <div key={v.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${v.active ? "" : "opacity-60"}`}><Car className="size-5 text-neutral-400" /><div className="min-w-0 flex-1"><p className="font-medium">{vehicleName(v)}{!v.active && " (arquivado)"}</p><p className="text-sm text-neutral-500">{[plateLabel(v.plate), v.color].filter(Boolean).join(" · ") || "Sem placa"}</p></div><div className="flex gap-1"><Button size="sm" variant="outline" onClick={() => setHistory(v.id)}>Histórico</Button><Button size="sm" variant="ghost" aria-label="Editar veículo" onClick={() => setVehicleForm(v)}><Pencil /></Button><Button size="sm" variant="ghost" onClick={async () => { await ops("vehicle_archive", { id: v.id, active: !v.active }); await reloadClients(); bump(); }}>{v.active ? "Arquivar" : "Reativar"}</Button><ConfirmAction label="Excluir" description={`${vehicleName(v)} será apagado definitivamente. Só é possível excluir veículo sem orçamentos, atendimentos ou vistorias; nesse caso, use Arquivar.`} onConfirm={async () => { await ops("vehicle_delete", { id: v.id }); await reloadClients(); bump(); toast.success("Veículo excluído."); }} /></div></div>)}
       <Button variant="outline" className="w-full border-dashed" onClick={() => setVehicleForm("new")}><Plus />Cadastrar veículo</Button>
     </div>}
     {tab === "historico" && <div className="space-y-4 text-sm">
@@ -114,6 +114,6 @@ export function ClientsView() {
     <Modal open={creating} onOpenChange={setCreating} title="Novo cliente" description="Depois de salvar, cadastre os veículos dele.">
       <ClientForm onSaved={async (id) => { await reloadClients(); bump(); setCreating(false); setOpen(id); toast.success("Cliente cadastrado."); }} />
     </Modal>
-    <Modal open={open !== null} onOpenChange={(o) => { if (!o) { setOpen(null); if (params.open) navigate("clients"); } }} title={selected?.name ?? "Cliente"} wide>{open !== null && <ClientDetailView id={open} />}</Modal>
+    <Modal open={open !== null} onOpenChange={(o) => { if (!o) { setOpen(null); if (params.open) navigate("clients"); } }} title={selected?.name ?? "Cliente"} wide>{open !== null && <ClientDetailView id={open} onDeleted={() => { setOpen(null); if (params.open) navigate("clients"); }} />}</Modal>
   </div>;
 }

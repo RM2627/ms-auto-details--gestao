@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { AreaField, Empty, ErrorBox, Form, Loading, Modal, PageHeader, Pill, Segmented, TextField, quoteTone, useLoad, useOnChange } from "@/components/kit";
 import { ClientPicker, VehiclePicker } from "@/components/pickers";
 import { useGestao } from "@/components/gestao-context";
-import { useOperations } from "@/components/operations-shared";
+import { ConfirmAction, useOperations } from "@/components/operations-shared";
 import { QuoteCalculator, QuoteTotals } from "@/components/quote-calculator";
 import { QuoteShareContent } from "@/components/quote-share";
 import { calculateQuoteDraft, draftFromCalculation, emptyQuoteDraft, type QuoteDraft } from "@/lib/quote-calculator";
@@ -207,6 +207,7 @@ export function QuoteDetailView({ id, initial = "view", onClose }: { id: number;
       {q.status !== "pendente" && <Button variant="outline" className="min-h-11" onClick={() => setPanel("share")}><MessageCircle />Compartilhar</Button>}
       {q.status !== "recusado" && <Button variant="ghost" className="min-h-11 text-red-700 hover:bg-red-50" onClick={() => setPanel("refuse")}><ThumbsDown />Registrar recusa</Button>}
     </div>
+    <div className="flex justify-end border-t pt-3"><ConfirmAction label="Excluir orçamento" description={`O orçamento #${q.id}${active || q.appointment ? ", o agendamento, a OS e o valor a receber ligados a ele" : ""} serão apagados definitivamente${q.workOrderNumber ? " (a vistoria, se houver, é mantida no veículo)" : ""}. Não é possível excluir se houver pagamento recebido. Não dá para desfazer.`} onConfirm={async () => { await ops("quote_delete", { id: q.id }); toast.success(`Orçamento #${q.id} excluído.`); bump(); onClose(); }} /></div>
     {data.events.length > 0 && <div><p className="mb-2 text-sm font-semibold">Histórico</p><ol className="space-y-1.5 border-l-2 border-neutral-200 pl-4 text-sm">{data.events.map((e) => <li key={e.id}><span className="text-neutral-500">{dateTimeBR(e.at)}</span> · {eventText(e.action)}</li>)}</ol></div>}
   </div>;
 }
