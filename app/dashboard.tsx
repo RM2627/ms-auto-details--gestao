@@ -25,6 +25,7 @@ import { WorkOrdersView } from "@/components/work-orders-view";
 import { InspectionsView } from "@/components/inspections";
 import { FinanceView } from "@/components/finance";
 import { SettingsView } from "@/components/settings";
+import { InstallApp } from "@/components/install-app";
 import { ProductsView } from "@/components/products";
 import { ProfitsView } from "@/components/profits";
 import { WorkOrderButton } from "@/components/work-orders";
@@ -272,6 +273,11 @@ export function Dashboard() {
   const [presetDate, setPresetDate] = useState<string>();
   const [mobileMenu, setMobileMenu] = useState(false);
   const [params, setParams] = useState<Record<string, string | number>>({});
+  useEffect(() => {
+    // Atalhos do app instalado (ex.: ?tela=quotes&novo=1)
+    const q = new URLSearchParams(window.location.search), tela = q.get("tela");
+    if (tela && navItems.some((item) => item.id === tela)) { const t = setTimeout(() => { setView(tela as View); setParams(q.get("novo") ? { new: 1 } : {}); }, 0); window.history.replaceState(null, "", window.location.pathname); return () => clearTimeout(t); }
+  }, []);
   const [revision, setRevision] = useState(0);
   function navigate(next: string, nextParams: Record<string, string | number> = {}) {
     setView(next as View); setParams(nextParams); setMobileMenu(false);
@@ -358,6 +364,7 @@ export function Dashboard() {
 
     <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-neutral-200 bg-white px-1 pb-[max(.4rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_24px_rgba(0,0,0,.06)] lg:hidden" aria-label="Navegação móvel">{navItems.filter((item) => item.mobileShortcut).map((item) => { const Icon = item.icon; const active = view === item.id; return <button key={item.id} type="button" aria-label={item.label} aria-current={active ? "page" : undefined} onClick={() => navigate(item.id)} className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 ${active ? "text-red-700" : "text-neutral-500"}`}><Icon aria-hidden="true" className={`size-5 ${active ? "stroke-[2.5]" : ""}`} />{item.shortLabel}</button>; })}<button type="button" aria-label="Mais opções" onClick={() => setMobileMenu(true)} className="flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-xs font-medium text-neutral-500"><MoreHorizontal aria-hidden="true" className="size-5" />Mais</button></nav>
     <RecordDialog key={`${dialogResource}-${dialogOpen ? "open" : "closed"}`} resource={dialogResource} open={dialogOpen} onOpenChange={setDialogOpen} onCreated={loadData} services={services} catalogLoading={catalogLoading} catalogError={catalogError} presetDate={presetDate} />
+    <InstallApp />
   </div></GestaoProvider></OperationsContext.Provider>;
 }
 

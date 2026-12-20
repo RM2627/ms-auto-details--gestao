@@ -1,12 +1,14 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { sitePath } from "@/lib/site-path";
 import { Toaster } from "@/components/ui/sonner";
+import { RegisterServiceWorker } from "@/components/install-app";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
   title: "MS AUTO DETAILS — Gestão",
   robots: { index: false, follow: false },
+  appleWebApp: { capable: true, title: "MS Gestão", statusBarStyle: "black" },
   referrer: "no-referrer",
   description: "Clientes, veículos, orçamentos, agenda, ordens de serviço, vistorias e financeiro da MS AUTO DETAILS em um só lugar.",
   openGraph: {
@@ -27,6 +29,8 @@ export const metadata: Metadata = {
   },
 };
 
+export const viewport: Viewport = { themeColor: "#0a0a0a", width: "device-width", initialScale: 1, viewportFit: "cover" };
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -34,7 +38,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-BR">
-      <body className="antialiased">{children}<Toaster position="top-center" richColors closeButton /></body>
+      <body className="antialiased">{children}<Toaster position="top-center" richColors closeButton /><RegisterServiceWorker /></body>
     </html>
   );
 }
