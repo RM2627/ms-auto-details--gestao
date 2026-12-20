@@ -81,7 +81,7 @@ export function Modal({ open, onOpenChange, title, description, children, wide =
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className={`flex max-h-[100dvh] w-full max-w-full flex-col gap-0 overflow-hidden rounded-none p-0 max-sm:h-[100dvh] max-sm:translate-y-0 max-sm:top-0 sm:max-h-[92dvh] sm:rounded-2xl ${wide ? "sm:max-w-3xl" : "sm:max-w-xl"}`}>
       <DialogHeader className="border-b border-neutral-100 px-5 py-4 text-left"><DialogTitle className="pr-6 text-lg">{title}</DialogTitle>{description ? <DialogDescription>{description}</DialogDescription> : <DialogDescription className="sr-only">Formulário</DialogDescription>}</DialogHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{open && children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-5 py-4">{open && children}</div>
     </DialogContent>
   </Dialog>;
 }

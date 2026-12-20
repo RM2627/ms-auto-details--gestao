@@ -1,6 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- fotos privadas são exibidas por endereço temporário (blob:) */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Camera, Car, FileText, ImagePlus, LoaderCircle, Plus, ScanSearch, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -43,22 +44,40 @@ function PhotoInput({ inspectionId, region, onUploaded, label = "Fotografar" }: 
   </div>;
 }
 
-function RegionPanel({ detail, region, onChanged, onClose }: { detail: InspectionDetail; region: string; onChanged: () => void; onClose: () => void }) {
+function RegionPanel({ detail, region, onChanged, onClose, docked = false }: { detail: InspectionDetail; region: string; onChanged: () => void; onClose: () => void; docked?: boolean }) {
   const [kind, setKind] = useState("risco"), [notes, setNotes] = useState(""), [busy, setBusy] = useState(false);
   const marks = detail.marks.filter((m) => m.region === region), photos = detail.photos.filter((p) => p.region === region);
-  return <div id="painel-regiao" className="scroll-mt-4 space-y-4 rounded-2xl border-2 border-red-600 bg-white p-4">
-    <div className="flex items-center justify-between gap-2"><p className="font-semibold">{regionLabel(region)}</p><Button variant="ghost" size="icon" aria-label="Fechar região" onClick={onClose}><X /></Button></div>
-    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Tipo de avaria">{damageKinds.map((k) => <button key={k.code} type="button" role="radio" aria-checked={kind === k.code} onClick={() => setKind(k.code)} className={`min-h-9 rounded-full border px-3 text-sm ${kind === k.code ? "border-red-700 bg-red-700 text-white" : "bg-white"}`}>{k.label}</button>)}</div>
+  async function mark() {
+    setBusy(true);
+    try { await ops("inspection_mark_add", { data: { id: crypto.randomUUID(), inspectionId: detail.inspection.id, region, kind, notes } }); setNotes(""); toast.success(`${damageLabel(kind)} marcado em ${regionLabel(region)}.`); onChanged(); }
+    catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
+  }
+  async function unmark(id: string) { if (!window.confirm("Remover esta marcação?")) return; await ops("inspection_mark_delete", { id }); onChanged(); }
+  const kinds = <div className={docked ? "-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" : "flex flex-wrap gap-1.5"} role="radiogroup" aria-label="Tipo de avaria">{damageKinds.map((k) => <button key={k.code} type="button" role="radio" aria-checked={kind === k.code} onClick={() => setKind(k.code)} className={`min-h-9 shrink-0 rounded-full border px-3 text-sm ${kind === k.code ? "border-red-700 bg-red-700 text-white" : "bg-white"}`}>{k.label}</button>)}</div>;
+  const markList = marks.length > 0 && <div className="flex flex-wrap gap-1.5">{marks.map((m) => <span key={m.id} className="inline-flex items-center gap-1 rounded-full bg-red-50 py-1 pl-3 pr-1 text-xs text-red-900"><strong>{damageLabel(m.kind)}</strong>{m.notes ? ` · ${m.notes}` : ""}<button type="button" aria-label={`Remover ${damageLabel(m.kind)}`} onClick={() => void unmark(m.id)} className="grid size-6 place-items-center rounded-full hover:bg-red-100"><X className="size-3.5" /></button></span>)}</div>;
+  if (docked) return <div className="sticky bottom-0 z-20 -mx-5 space-y-2.5 rounded-t-2xl border-t-2 border-red-600 bg-white px-4 pb-[max(.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-12px_30px_rgba(0,0,0,.18)]">
+    <div className="flex items-center justify-between gap-2"><p className="truncate font-semibold">{regionLabel(region)}{marks.length ? <span className="ml-1.5 text-sm font-normal text-red-700">· {marks.length} avaria(s)</span> : null}</p><Button variant="ghost" size="icon-sm" aria-label="Fechar peça" onClick={onClose}><X /></Button></div>
+    {kinds}
+    <div className="flex min-w-0 gap-2"><Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} placeholder="Detalhe (opcional)" aria-label="Detalhe da avaria" className="h-11 w-auto min-w-0 flex-1" /><Button disabled={busy} className="h-11 shrink-0 bg-primary text-white hover:bg-[#b8000d]" onClick={() => void mark()}><Plus />Marcar</Button></div>
+    {markList}
+    <div className="flex items-center gap-2"><div className="flex-1"><PhotoInput inspectionId={detail.inspection.id} region={region} onUploaded={onChanged} label="Foto da peça" /></div></div>
+    {photos.length > 0 && <div className="flex gap-1.5 overflow-x-auto">{photos.map((p) => <PrivateImage key={p.id} id={p.id} alt={regionLabel(region)} className="size-12 shrink-0 rounded-lg" />)}</div>}
+    <p className="text-center text-xs text-neutral-500">Toque em outra peça no desenho para continuar.</p>
+  </div>;
+  return <div className="space-y-4 rounded-2xl border-2 border-red-600 bg-white p-4">
+    <div className="flex items-center justify-between gap-2"><p className="font-semibold">{regionLabel(region)}</p><Button variant="ghost" size="icon" aria-label="Fechar peça" onClick={onClose}><X /></Button></div>
+    {kinds}
     <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} placeholder="Detalhe (tamanho, posição...)" aria-label="Detalhe da avaria" />
-    <Button disabled={busy} className="min-h-11 w-full bg-primary text-white hover:bg-[#b8000d]" onClick={async () => { setBusy(true); try { await ops("inspection_mark_add", { data: { id: crypto.randomUUID(), inspectionId: detail.inspection.id, region, kind, notes } }); setNotes(""); onChanged(); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); } }}><Plus />Marcar {damageLabel(kind).toLowerCase()}</Button>
-    {marks.length > 0 && <ul className="space-y-1.5">{marks.map((m) => <li key={m.id} className="flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm"><span><strong>{damageLabel(m.kind)}</strong>{m.notes ? ` — ${m.notes}` : ""}</span><Button variant="ghost" size="icon-sm" aria-label="Remover marcação" onClick={async () => { if (!window.confirm("Remover esta marcação?")) return; await ops("inspection_mark_delete", { id: m.id }); onChanged(); }}><Trash2 className="size-4" /></Button></li>)}</ul>}
-    <PhotoInput inspectionId={detail.inspection.id} region={region} onUploaded={onChanged} label="Foto desta região" />
+    <Button disabled={busy} className="min-h-11 w-full bg-primary text-white hover:bg-[#b8000d]" onClick={() => void mark()}><Plus />Marcar {damageLabel(kind).toLowerCase()}</Button>
+    {markList}
+    <PhotoInput inspectionId={detail.inspection.id} region={region} onUploaded={onChanged} label="Foto desta peça" />
     {photos.length > 0 && <div className="grid grid-cols-3 gap-2">{photos.map((p) => <PrivateImage key={p.id} id={p.id} alt={regionLabel(region)} className="aspect-square w-full rounded-lg" />)}</div>}
   </div>;
 }
 
 export function InspectionEditor({ id, onDeleted }: { id: number; onDeleted?: () => void }) {
   const { revision, bump, navigate } = useGestao();
+  const isMobile = useIsMobile();
   const { data, error, reload } = useLoad(() => read<InspectionDetail>("inspection", { id }), [id, revision]);
   const [region, setRegion] = useState<string | null>(null), [editing, setEditing] = useState(false), [viewing, setViewing] = useState<PhotoRef | null>(null);
   const counts = useMemo(() => (data?.marks ?? []).reduce<Record<string, number>>((acc, m) => ({ ...acc, [m.region]: (acc[m.region] || 0) + 1 }), {}), [data]);
@@ -69,19 +88,20 @@ export function InspectionEditor({ id, onDeleted }: { id: number; onDeleted?: ()
   return <div className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl bg-neutral-50 p-3 text-sm">
       <div><p className="font-semibold">{data.client.name} · {vehicleName(data.vehicle)}{data.vehicle.plate ? ` · ${plateLabel(data.vehicle.plate)}` : ""}</p><p className="text-neutral-600">{dateTimeBR(n.inspectedAt)}{n.odometerKm != null ? ` · ${n.odometerKm.toLocaleString("pt-BR")} km` : ""}{n.fuelLevel ? ` · combustível ${n.fuelLevel}` : ""}</p>{data.appointment && <button className="text-red-700 hover:underline" onClick={() => navigate("workorders", { open: data.appointment!.id })}>Atendimento de {dateBR(data.appointment.date)} às {hhmm(data.appointment.time)}</button>}</div>
-      <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>{editing ? "Fechar dados" : "Editar dados"}</Button><Button asChild size="sm" variant="outline"><a href={sitePath(`/documento/?tipo=vistoria&id=${n.id}`)} target="_blank" rel="noopener"><FileText />Relatório PDF</a></Button><ConfirmAction label="Excluir vistoria" description={`A vistoria, as ${data.marks.length} marcação(ões) e as ${data.photos.length} foto(s) serão apagadas definitivamente. A OS ligada continua existindo, só sem a vistoria. Não dá para desfazer.`} onConfirm={async () => { for (const p of data.photos) { const r = await apiFetch("/api/photos", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: p.id }) }); if (!r.ok) throw new Error((await r.json()).error || "Não foi possível apagar uma foto."); } await ops("inspection_delete", { id: n.id }); toast.success("Vistoria excluída."); bump(); onDeleted?.(); }} /></div>
+      <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>{editing ? "Fechar dados" : "Editar dados"}</Button><Button asChild size="sm" variant="outline"><a href={sitePath(`/documento/?tipo=vistoria&id=${n.id}`)} target="_blank" rel="noopener"><FileText />Relatório PDF</a></Button><ConfirmAction label="Excluir vistoria" description={`A vistoria, as ${data.marks.length} marcação(ões) e as ${data.photos.length} foto(s) serão apagadas definitivamente. A OS ligada continua existindo, só sem a vistoria. Não dá para desfazer.`} onConfirm={async () => { for (const p of data.photos) { const r = await apiFetch("/api/photos", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: p.id }) }); if (!r.ok) throw new Error((await r.json()).error || "Não foi possível apagar uma foto."); } await ops("inspection_delete", { id: n.id }); toast.success("Vistoria excluída."); bump(); onDeleted?.(); }} /></div>
     </div>
     {editing && <InspectionFields initial={data} onSaved={() => { setEditing(false); refresh(); }} />}
     <div className="grid gap-5 md:grid-cols-[300px_1fr]">
-      <div className="mx-auto w-full max-w-[300px]"><VehicleDiagram counts={counts} selected={region ?? undefined} onSelect={(c) => { setRegion(c === region ? null : c); if (c !== region) setTimeout(() => document.getElementById("painel-regiao")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50); }} /></div>
+      <div className="mx-auto w-full max-w-[280px] md:max-w-[300px]"><VehicleDiagram counts={counts} selected={region ?? undefined} onSelect={(c) => setRegion(c === region ? null : c)} /></div>
       <div className="space-y-4">
         <div className="flex flex-wrap gap-1.5">{otherRegions.map((r) => <button key={r.code} type="button" onClick={() => setRegion(r.code === region ? null : r.code)} className={`rounded-full border px-3 py-1.5 text-sm ${region === r.code ? "border-red-700 bg-red-700 text-white" : counts[r.code] ? "border-red-300 bg-red-50 text-red-800" : "bg-white"}`}>{r.label}{counts[r.code] ? ` · ${counts[r.code]}` : ""}</button>)}</div>
-        {region ? <RegionPanel detail={data} region={region} onChanged={refresh} onClose={() => setRegion(null)} /> : <div className="rounded-2xl border border-dashed p-4 text-sm text-neutral-500">Selecione uma região no desenho ou nos botões acima para marcar riscos, amassados, manchas e fotografar o detalhe.</div>}
+        {region ? (!isMobile && <RegionPanel detail={data} region={region} onChanged={refresh} onClose={() => setRegion(null)} />) : <div className="rounded-2xl border border-dashed p-4 text-sm text-neutral-500">Selecione uma região no desenho ou nos botões acima para marcar riscos, amassados, manchas e fotografar o detalhe.</div>}
         <div className="space-y-2"><p className="font-semibold">Fotos gerais do veículo</p><PhotoInput inspectionId={n.id} region="geral" onUploaded={refresh} label="Fotografar estado geral" /></div>
         <div><p className="mb-2 font-semibold">Avarias registradas ({data.marks.length})</p>{data.marks.length === 0 ? <p className="text-sm text-neutral-500">Nenhuma avaria marcada.</p> : <ul className="space-y-1 text-sm">{data.marks.map((m) => <li key={m.id}><button type="button" className="text-left hover:underline" onClick={() => setRegion(m.region)}><strong>{regionLabel(m.region)}</strong>: {damageLabel(m.kind)}{m.notes ? ` — ${m.notes}` : ""}</button></li>)}</ul>}</div>
       </div>
     </div>
     {data.photos.length > 0 && <div className="space-y-3"><p className="font-semibold">Fotografias ({data.photos.length})</p>{Object.entries(byRegion).map(([code, list]) => <div key={code}><p className="mb-1.5 text-sm text-neutral-600">{regionLabel(code)}</p><div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{list.map((p) => <button key={p.id} type="button" onClick={() => setViewing(p)} className="overflow-hidden rounded-lg"><PrivateImage id={p.id} alt={regionLabel(code)} className="aspect-square w-full" /></button>)}</div></div>)}</div>}
+    {region && isMobile && <RegionPanel key={region} detail={data} region={region} onChanged={refresh} onClose={() => setRegion(null)} docked />}
     <Modal open={Boolean(viewing)} onOpenChange={(o) => !o && setViewing(null)} title={viewing ? regionLabel(viewing.region || "geral") : ""}>{viewing && <div className="space-y-3"><PrivateImage id={viewing.id} alt="Foto da vistoria" className="w-full rounded-xl" /><p className="text-sm text-neutral-500">{dateTimeBR(viewing.createdAt)}</p><Button variant="outline" className="w-full text-red-700" onClick={async () => { if (!window.confirm("Excluir esta foto definitivamente? Ela também sai do relatório de vistoria.")) return; const r = await apiFetch("/api/photos", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: viewing.id }) }); if (!r.ok) { toast.error((await r.json()).error); return; } setViewing(null); refresh(); }}><Trash2 />Excluir foto</Button></div>}</Modal>
   </div>;
 }
