@@ -233,13 +233,15 @@ export function TaxCover({ draft, onChange, totalCents }: { draft: QuoteDraft; o
   const r = Number(value.replace(",", "."));
   const valid = Number.isFinite(r) && r >= 0 && r < 60;
   const gross = valid ? grossUp(totalCents, r) : totalCents;
-  return <div className="rounded-xl border border-neutral-200 bg-white p-3 text-sm">
-    <div className="flex flex-wrap items-end gap-3">
-      <div className="w-28"><label className="text-xs font-medium text-neutral-600" htmlFor="tax-cover-rate">Imposto estimado (%)</label><div className="relative"><Input id="tax-cover-rate" inputMode="decimal" value={value} onChange={(e) => { setRate(e.target.value); setUndo(null); }} className="pr-7" /><Percent className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-neutral-400" /></div></div>
-      <div className="min-w-0 flex-1"><p className="text-neutral-600">{undo && valid ? <>Preços ajustados para cobrir {pct(r)}. Sobra estimada depois do imposto: <strong className="text-neutral-950">{brl(Math.floor(totalCents * (1 - r / 100)))}</strong>.</> : valid && r > 0 ? <>Para sobrar <strong>{brl(totalCents)}</strong> depois do imposto, cobre <strong className="text-neutral-950">{brl(gross)}</strong> (+{brl(gross - totalCents)}).</> : mei ? "No MEI o imposto é um valor fixo por mês, não por serviço. Informe um % se quiser embutir mesmo assim." : "Informe o % de imposto para ver o preço que cobre o imposto."}</p>
-        <p className="text-xs text-neutral-500">{mei ? `Regime MEI · DAS de ${brl(data.settings.meiDasCents)} por mês.` : `Sugestão: alíquota efetiva estimada do Simples neste mês${data.settings.regime === "a_definir" ? " (regime ainda não definido)" : ""}.`}</p></div>
-      {undo ? <Button type="button" size="sm" variant="ghost" onClick={() => { onChange(undo); setUndo(null); }}><Undo2 />Desfazer ajuste</Button>
-        : <Button type="button" size="sm" variant="outline" disabled={!valid || r <= 0} onClick={() => { setUndo(draft); onChange(scaleDraft(draft, 1 / (1 - r / 100))); toast.success("Preços ajustados para cobrir o imposto."); }}><Percent />Ajustar preços</Button>}
+  const button = undo
+    ? <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => { onChange(undo); setUndo(null); }}><Undo2 />Desfazer</Button>
+    : <Button type="button" size="sm" variant="outline" className="min-h-10" disabled={!valid || r <= 0} onClick={() => { setUndo(draft); onChange(scaleDraft(draft, 1 / (1 - r / 100))); toast.success("Preços ajustados para cobrir o imposto."); }}><Percent />Ajustar preços</Button>;
+  return <div className="space-y-2 rounded-xl border border-neutral-200 bg-white p-3 text-sm">
+    <div className="flex items-end justify-between gap-3">
+      <div className="w-32 shrink-0"><label className="text-xs font-medium text-neutral-600" htmlFor="tax-cover-rate">Imposto estimado</label><div className="relative mt-1"><Input id="tax-cover-rate" inputMode="decimal" value={value} onChange={(e) => { setRate(e.target.value); setUndo(null); }} className="h-10 pr-8" /><Percent className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-neutral-400" /></div></div>
+      {button}
     </div>
+    <p className="leading-6 text-neutral-700">{undo && valid ? <>Preços ajustados para cobrir {pct(r)}. Sobra depois do imposto: <strong className="text-neutral-950">{brl(Math.floor(totalCents * (1 - r / 100)))}</strong>.</> : valid && r > 0 ? <>Para sobrar <strong>{brl(totalCents)}</strong>, cobre <strong className="text-neutral-950">{brl(gross)}</strong> <span className="text-neutral-500">(+{brl(gross - totalCents)})</span>.</> : mei ? "No MEI o imposto é fixo por mês, não por serviço. Informe um % se quiser embutir mesmo assim." : "Informe o % de imposto para ver o preço que cobre o imposto."}</p>
+    <p className="text-xs leading-5 text-neutral-500">{mei ? `Regime MEI · DAS de ${brl(data.settings.meiDasCents)} por mês.` : `% sugerido: alíquota estimada do Simples neste mês${data.settings.regime === "a_definir" ? " (regime ainda não definido)" : ""}.`}</p>
   </div>;
 }
