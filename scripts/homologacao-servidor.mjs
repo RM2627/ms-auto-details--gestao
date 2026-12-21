@@ -33,12 +33,14 @@ if (fresh) {
   await db.query("insert into auth.users values($1,$2)", [adminId, LOGIN.email]);
   await db.query("insert into ms_admin_users values($1)", [adminId]);
   await db.exec(readFileSync(path.join(root, "supabase/dados-ficticios.sql"), "utf8"));
+  // Notas fiscais: na homologação, considera os ganhos fictícios dos últimos 90 dias.
+  await db.exec("update invoice_settings set start_date=current_date-90 where id=1");
 }
 
 let queue = Promise.resolve();
 const serial = (fn) => (queue = queue.then(fn, fn));
 const ARG_TYPES = { p_action: "text", p_data: "jsonb", p_month: "text", p_token: "uuid", p_decision: "text", p_area: "text" };
-const ALLOWED = new Set(["ms_is_admin", "ms_services", "ms_dashboard", "ms_query", "ms_mutate", "ms_public_quote", "ms_respond_quote", "ms_read", "ms_ops", "ms_catalog", "ms_public_catalog"]);
+const ALLOWED = new Set(["ms_is_admin", "ms_services", "ms_dashboard", "ms_query", "ms_mutate", "ms_public_quote", "ms_respond_quote", "ms_read", "ms_ops", "ms_catalog", "ms_public_catalog", "ms_invoices"]);
 const tokens = new Map();
 
 function send(res, status, body, type = "application/json") {

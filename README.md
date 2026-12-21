@@ -1,5 +1,7 @@
 # MS AUTO DETAILS — GitHub Pages + Supabase
 
+> **Notas fiscais (2026-12):** novo módulo de nota guiada em *Financeiro → Notas fiscais*. Veja `ENTREGA-NOTAS-FISCAIS.md`.
+
 > **Evolução 2026-12:** veículos, orçamentos com aprovação pelo link ou no painel, agenda, ordens de serviço, vistoria com fotos, documentos em PDF, contas a pagar e relatórios. Veja `ENTREGA-ETAPA-1.md` (o que mudou, como testar com `npm run homologacao` e como publicar com segurança).
 
 Gestão com login, clientes, serviços e preços, orçamento calculado e compartilhável, agenda, ganhos, despesas, estoque, custos por serviço e fotos. A interface usa preto, vermelho e branco.

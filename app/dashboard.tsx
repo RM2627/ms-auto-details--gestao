@@ -4,7 +4,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import {
   CalendarDays, CalendarPlus, Check,
-  CircleDollarSign, ClipboardList, FileText,
+  CircleDollarSign, ClipboardList, FileCheck2, FileText,
   LayoutDashboard, LoaderCircle, LogOut, MapPin, Menu, MoreHorizontal, Plus, ReceiptText, RefreshCw,
   ScanSearch, Search, Settings2, Tags, Trash2, TrendingUp, Users, Package, WalletCards, Wrench, X, type LucideIcon,
 } from "lucide-react";
@@ -25,6 +25,7 @@ import { WorkOrdersView } from "@/components/work-orders-view";
 import { InspectionsView } from "@/components/inspections";
 import { FinanceView } from "@/components/finance";
 import { SettingsView } from "@/components/settings";
+import { InvoicesView } from "@/components/invoices";
 import { InstallApp } from "@/components/install-app";
 import { ProductsView } from "@/components/products";
 import { ProfitsView } from "@/components/profits";
@@ -43,7 +44,7 @@ import { apiFetch } from "@/lib/api-client";
 import { signOut } from "@/lib/api-client";
 import { sitePath } from "@/lib/site-path";
 
-type View = "overview" | "agenda" | "workorders" | "inspections" | "finance" | "settings" | "services" | "clients" | "products" | "profits" | ResourceName;
+type View = "overview" | "agenda" | "workorders" | "inspections" | "finance" | "invoices" | "settings" | "services" | "clients" | "products" | "profits" | ResourceName;
 
 const emptyData: DashboardData = { incomes: [], expenses: [], appointments: [], quotes: [] };
 
@@ -59,6 +60,7 @@ const navItems: { id: View; label: string; shortLabel: string; icon: LucideIcon;
   { id: "finance", label: "Relatórios e contas", shortLabel: "Financeiro", icon: TrendingUp, group: "Financeiro" },
   { id: "incomes", label: "Ganhos", shortLabel: "Ganhos", icon: CircleDollarSign, group: "Financeiro" },
   { id: "expenses", label: "Despesas", shortLabel: "Despesas", icon: ReceiptText, group: "Financeiro" },
+  { id: "invoices", label: "Notas fiscais", shortLabel: "Notas", icon: FileCheck2, group: "Financeiro" },
   { id: "settings", label: "Configurações", shortLabel: "Config.", icon: Settings2, group: "Empresa" },
 ];
 
@@ -359,7 +361,7 @@ export function Dashboard() {
     <main className="pb-24 lg:ml-64 lg:pb-10"><div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       {error && <div role="alert" className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"><span>{error}</span><Button size="sm" variant="outline" onClick={() => void loadData()}>Tentar novamente</Button></div>}
       {!operationsLoading && operations.products.some((p) => p.stockMilli <= p.minimumMilli) && view === "overview" && <button type="button" onClick={() => setView("products")} className="mb-5 w-full rounded-xl border border-amber-200 bg-amber-50 p-4 text-left text-sm text-amber-900">Estoque para repor: {operations.products.filter((p) => p.stockMilli <= p.minimumMilli).map((p) => p.name).join(" · ")} → Ver estoque</button>}
-      {view === "services" ? <ServiceCatalog services={services} loading={catalogLoading} error={catalogError} onReload={reloadServices} /> : view === "clients" ? (operationsLoading ? <p>Carregando clientes...</p> : <ClientsView />) : view === "products" ? (operationsLoading ? <p>Carregando estoque...</p> : <ProductsView />) : view === "profits" ? <ProfitsView /> : view === "overview" ? <OverviewView /> : view === "agenda" ? <AgendaView onLegacyAdd={(date) => openDialog("appointments", date)} /> : view === "workorders" ? <WorkOrdersView /> : view === "inspections" ? <InspectionsView /> : view === "finance" ? <FinanceView onNewExpense={() => openDialog("expenses")} /> : view === "settings" ? <SettingsView /> : loading && Object.values(data).every((items) => items.length === 0) ? <div className="grid min-h-[60vh] place-items-center"><div className="text-center"><LoaderCircle className="mx-auto size-7 animate-spin text-red-600" /><p className="mt-3 text-sm text-neutral-500">Carregando sua gestão...</p></div></div> : view === "quotes" ? <QuotesView /> : <RecordsView resource={view} data={data} onOpen={(date) => openDialog(view, date)} onChanged={loadData} onDelete={deleteRecord} />}
+      {view === "services" ? <ServiceCatalog services={services} loading={catalogLoading} error={catalogError} onReload={reloadServices} /> : view === "clients" ? (operationsLoading ? <p>Carregando clientes...</p> : <ClientsView />) : view === "products" ? (operationsLoading ? <p>Carregando estoque...</p> : <ProductsView />) : view === "profits" ? <ProfitsView /> : view === "overview" ? <OverviewView /> : view === "agenda" ? <AgendaView onLegacyAdd={(date) => openDialog("appointments", date)} /> : view === "workorders" ? <WorkOrdersView /> : view === "inspections" ? <InspectionsView /> : view === "finance" ? <FinanceView onNewExpense={() => openDialog("expenses")} /> : view === "invoices" ? <InvoicesView /> : view === "settings" ? <SettingsView /> : loading && Object.values(data).every((items) => items.length === 0) ? <div className="grid min-h-[60vh] place-items-center"><div className="text-center"><LoaderCircle className="mx-auto size-7 animate-spin text-red-600" /><p className="mt-3 text-sm text-neutral-500">Carregando sua gestão...</p></div></div> : view === "quotes" ? <QuotesView /> : <RecordsView resource={view} data={data} onOpen={(date) => openDialog(view, date)} onChanged={loadData} onDelete={deleteRecord} />}
     </div></main>
 
     <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-neutral-200 bg-white px-1 pb-[max(.4rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_24px_rgba(0,0,0,.06)] lg:hidden" aria-label="Navegação móvel">{navItems.filter((item) => item.mobileShortcut).map((item) => { const Icon = item.icon; const active = view === item.id; return <button key={item.id} type="button" aria-label={item.label} aria-current={active ? "page" : undefined} onClick={() => navigate(item.id)} className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 ${active ? "text-red-700" : "text-neutral-500"}`}><Icon aria-hidden="true" className={`size-5 ${active ? "stroke-[2.5]" : ""}`} />{item.shortLabel}</button>; })}<button type="button" aria-label="Mais opções" onClick={() => setMobileMenu(true)} className="flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-xs font-medium text-neutral-500"><MoreHorizontal aria-hidden="true" className="size-5" />Mais</button></nav>
