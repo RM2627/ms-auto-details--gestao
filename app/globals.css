@@ -126,7 +126,9 @@ textarea {
 @page :first { margin-top: 0; }
 @media print {
   html, body { background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .doc-sheet { width: 100%; min-height: auto; box-shadow: none; }
+  .doc-sheet { width: 100%; min-height: auto; box-shadow: none; display: block; }
   .doc-avoid, tr, figure { break-inside: avoid; }
+  /* O rodapé não fica sozinho numa página em branco no fim do documento. */
+  .doc-footer { break-inside: avoid; }
   h2 { break-after: avoid; }
 }

@@ -15,7 +15,7 @@ const titles: Record<DocType, string> = { orcamento: "Orçamento", os: "Ordem de
 const pad = (n: number | string) => String(n).padStart(4, "0");
 
 /* ------------------------- estrutura da folha ------------------------- */
-function Sheet({ settings, type, number, meta, children }: { settings: Settings; type: DocType; number: string; meta: ReactNode; children: ReactNode }) {
+function Sheet({ settings, type, number, meta, children, tail }: { settings: Settings; type: DocType; number: string; meta: ReactNode; children: ReactNode; tail?: ReactNode }) {
   const contacts = [settings.phone, settings.email, settings.instagram].filter(Boolean).join("  ·  ");
   return <article className="doc-sheet mx-auto bg-white text-[13px] leading-relaxed text-neutral-900 shadow-xl print:shadow-none">
     <header className="doc-header relative overflow-hidden bg-neutral-950 px-8 pb-6 pt-7 text-white">
@@ -27,8 +27,10 @@ function Sheet({ settings, type, number, meta, children }: { settings: Settings;
       </div>
     </header>
     <div className="h-1 bg-gradient-to-r from-[#d9000f] via-[#d9000f] to-neutral-950" />
-    <div className="space-y-6 px-8 py-7">{children}</div>
-    <footer className="doc-footer mt-auto border-t-2 border-neutral-950 px-8 py-4 text-[11px] text-neutral-500"><div className="flex flex-wrap justify-between gap-2"><span className="font-semibold text-neutral-800">{settings.tradeName}</span><span>{contacts}</span></div>{settings.address && <p className="mt-0.5">{settings.address}</p>}</footer>
+    <div className="space-y-6 px-4 py-6 sm:px-8 sm:py-7 print:px-8 print:py-7">{children}</div>
+    {/* A última linha vai junto com o rodapé, para o rodapé nunca ficar sozinho numa página. */}
+    <div className="doc-avoid mt-auto">{tail && <div className="px-4 pb-6 sm:px-8 print:px-8">{tail}</div>}
+    <footer className="doc-footer border-t-2 border-neutral-950 px-8 py-4 text-[11px] text-neutral-500"><div className="flex flex-wrap justify-between gap-2"><span className="font-semibold text-neutral-800">{settings.tradeName}</span><span>{contacts}</span></div>{settings.address && <p className="mt-0.5">{settings.address}</p>}</footer></div>
   </article>;
 }
 function H({ children }: { children: ReactNode }) { return <h2 className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.2em] text-neutral-500"><span className="h-3 w-1 bg-[#d9000f]" />{children}</h2>; }
@@ -45,7 +47,11 @@ function Signatures({ left, right }: { left: string; right: string }) {
 type Item = { description: string; details?: string; quantity: number; unitPriceCents: number };
 function ItemsTable({ items }: { items: Item[] }) {
   return <table className="w-full border-collapse"><thead><tr className="border-b-2 border-neutral-950 text-left text-[10px] uppercase tracking-wider text-neutral-500"><th className="py-2 pr-3 font-semibold">Serviço</th><th className="w-14 py-2 text-center font-semibold">Qtd.</th><th className="w-28 py-2 text-right font-semibold">Unitário</th><th className="w-28 py-2 text-right font-semibold">Total</th></tr></thead>
-    <tbody>{items.map((item, i) => <tr key={i} className="doc-avoid border-b border-neutral-200 align-top"><td className="py-2.5 pr-3"><p className="font-semibold">{item.description}</p>{item.details && <p className="mt-0.5 text-[12px] text-neutral-500">{item.details}</p>}</td><td className="py-2.5 text-center tabular-nums">{item.quantity}</td><td className="py-2.5 text-right tabular-nums">{brl(item.unitPriceCents)}</td><td className="py-2.5 text-right font-semibold tabular-nums">{brl(item.quantity * item.unitPriceCents)}</td></tr>)}</tbody></table>;
+    {items.map((item, i) => <tbody key={i} className="doc-avoid border-b border-neutral-200">
+      <tr className="align-top"><td className="py-2.5 pr-3"><p className="font-semibold">{item.description}</p>{item.details && <p className="mt-0.5 hidden text-[12px] text-neutral-500 sm:block print:block">{item.details}</p>}</td><td className="py-2.5 text-center tabular-nums">{item.quantity}</td><td className="py-2.5 text-right tabular-nums">{brl(item.unitPriceCents)}</td><td className="py-2.5 text-right font-semibold tabular-nums">{brl(item.quantity * item.unitPriceCents)}</td></tr>
+      {/* No celular a descrição ocupa a largura toda, em vez de ficar espremida na primeira coluna. */}
+      {item.details && <tr className="sm:hidden print:hidden"><td colSpan={4} className="pb-2.5 text-[12px] text-neutral-500">{item.details}</td></tr>}
+    </tbody>)}</table>;
 }
 
 /* ------------------------------ orçamento ------------------------------ */
@@ -123,11 +129,10 @@ function InspectionDoc({ d }: { d: InspectionDetail }) {
 /* ------------------------------- catálogo ------------------------------- */
 function CatalogDoc({ d, settings }: { d: CatalogData; settings: Settings }) {
   const area = asSegment(d.segment), photos = true;
-  return <Sheet settings={settings} type="catalogo" number="" meta={<>{area && <p className="font-semibold">{segmentLabels[area]}</p>}<p>Atualizado em {dateBR(new Date().toISOString().slice(0, 10))}</p></>}>
+  return <Sheet settings={settings} type="catalogo" number="" tail={<p className="text-[12px] text-neutral-600">{d.showPrices ? "Valores por unidade de serviço." : "Solicite um orçamento para receber os valores."}</p>} meta={<>{area && <p className="font-semibold">{segmentLabels[area]}</p>}<p>Atualizado em {dateBR(new Date().toISOString().slice(0, 10))}</p></>}>
     {d.categories.length === 0 && <p className="text-neutral-500">Nenhum serviço disponível com preço definido.</p>}
     {groupBySegment(d.categories).map((g) => <div key={g.segment}>{!area && <h2 className="doc-avoid mb-1 mt-6 border-b-2 border-neutral-900 pb-1 text-[15px] font-black uppercase tracking-wide first:mt-0">{segmentLabels[g.segment]}</h2>}
-    {g.categories.map((c) => <section key={c.name}><H>{c.name}</H><table className="w-full border-collapse"><tbody>{c.services.map((s) => <tr key={s.name} className="doc-avoid border-b border-neutral-200 align-top">{photos && <td className="w-28 py-2.5 pr-3"><img src={serviceImageSrc(s, c.name, g.segment)} alt="" className="h-[4.5rem] w-24 rounded-lg object-cover" /></td>}<td className="py-2.5 pr-4"><p className="font-semibold">{s.name}</p>{s.description && <p className="mt-0.5 text-[12px] text-neutral-600">{s.description}</p>}</td>{d.showPrices && <td className="w-32 py-2.5 text-right text-base font-bold tabular-nums">{s.priceCents != null ? brl(s.priceCents) : ""}</td>}</tr>)}</tbody></table></section>)}</div>)}
-    <p className="text-[12px] text-neutral-600">{d.showPrices ? "Valores por unidade de serviço." : "Solicite um orçamento para receber os valores."}</p>
+    {g.categories.map((c) => <section key={c.name}><H>{c.name}</H><table className="w-full border-collapse"><tbody>{c.services.map((s) => <tr key={s.name} className="doc-avoid border-b border-neutral-200 align-top">{photos && <td className="w-20 py-2.5 pr-3 sm:w-28 print:w-28"><img src={serviceImageSrc(s, c.name, g.segment)} alt="" className="h-14 w-16 rounded-lg object-cover sm:h-[4.5rem] sm:w-24 print:h-[4.5rem] print:w-24" /></td>}<td className="py-2.5 sm:pr-4 print:pr-4"><p className="font-semibold">{s.name}</p>{d.showPrices && s.priceCents != null && <p className="font-bold tabular-nums sm:hidden print:hidden">{brl(s.priceCents)}</p>}{s.description && <p className="mt-0.5 text-[12px] text-neutral-600">{s.description}</p>}</td>{d.showPrices && <td className="hidden w-32 py-2.5 text-right text-base font-bold tabular-nums sm:table-cell print:table-cell">{s.priceCents != null ? brl(s.priceCents) : ""}</td>}</tr>)}</tbody></table></section>)}</div>)}
   </Sheet>;
 }
 
