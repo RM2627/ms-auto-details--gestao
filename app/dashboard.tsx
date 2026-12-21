@@ -53,8 +53,8 @@ const navItems: { id: View; label: string; shortLabel: string; icon: LucideIcon;
   { id: "overview", label: "Painel", shortLabel: "Início", icon: LayoutDashboard, mobileShortcut: true, group: "" },
   { id: "agenda", label: "Agenda", shortLabel: "Agenda", icon: CalendarDays, mobileShortcut: true, group: "Operação" },
   { id: "quotes", label: "Orçamentos", shortLabel: "Orçam.", icon: FileText, mobileShortcut: true, group: "Operação" },
-  { id: "calculator", label: "Calculadora", shortLabel: "Calcular", icon: Calculator, group: "Operação" },
-  { id: "workorders", label: "Ordens de serviço", shortLabel: "OS", icon: Wrench, mobileShortcut: true, group: "Operação" },
+  { id: "calculator", label: "Calculadora", shortLabel: "Calcular", icon: Calculator, mobileShortcut: true, group: "Operação" },
+  { id: "workorders", label: "Ordens de serviço", shortLabel: "OS", icon: Wrench, group: "Operação" },
   { id: "inspections", label: "Vistorias", shortLabel: "Vistorias", icon: ScanSearch, group: "Operação" },
   { id: "clients", label: "Clientes e veículos", shortLabel: "Clientes", icon: Users, group: "Cadastros" },
   { id: "services", label: "Catálogo de serviços", shortLabel: "Serviços", icon: Tags, group: "Cadastros" },
@@ -65,6 +65,28 @@ const navItems: { id: View; label: string; shortLabel: string; icon: LucideIcon;
   { id: "invoices", label: "Notas fiscais", shortLabel: "Notas", icon: FileCheck2, group: "Financeiro" },
   { id: "settings", label: "Configurações", shortLabel: "Config.", icon: Settings2, group: "Empresa" },
 ];
+
+/** Barra inferior do celular: só o essencial, com a calculadora em destaque no centro. */
+const mobileOrder: View[] = ["overview", "agenda", "calculator", "quotes"];
+function MobileNav({ view, onNavigate, onMore }: { view: View; onNavigate: (id: View) => void; onMore: () => void }) {
+  const items = mobileOrder.map((id) => navItems.find((item) => item.id === id)!).filter(Boolean);
+  const isActive = (id: View) => view === id || (id === "agenda" && view === "appointments");
+  const moreActive = !items.some((item) => isActive(item.id));
+  const tab = (active: boolean) => `relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 ${active ? "text-red-700" : "text-neutral-500 active:text-neutral-800"}`;
+  const dot = (active: boolean) => <span aria-hidden="true" className={`absolute top-0 h-0.5 w-6 rounded-full bg-red-700 transition-opacity ${active ? "opacity-100" : "opacity-0"}`} />;
+  return <nav aria-label="Navegação móvel" className="fixed inset-x-0 bottom-0 z-30 border-t border-neutral-200/80 bg-white/95 px-2 pb-[max(.35rem,env(safe-area-inset-bottom))] pt-1 backdrop-blur lg:hidden">
+    <div className="mx-auto grid max-w-md grid-cols-5 items-end">
+      {items.map((item) => {
+        const Icon = item.icon, active = isActive(item.id);
+        if (item.id === "calculator") return <button key={item.id} type="button" aria-label={item.label} aria-current={active ? "page" : undefined} onClick={() => onNavigate(item.id)} className="flex flex-col items-center gap-0.5 pb-0.5 text-[11px] font-semibold text-neutral-800 focus-visible:outline-none">
+          <span className={`-mt-5 grid size-14 place-items-center rounded-full border-4 border-white text-white shadow-lg shadow-red-900/20 transition active:scale-95 ${active ? "bg-[#b8000d]" : "bg-primary"}`}><Icon aria-hidden="true" className="size-6" /></span>{item.shortLabel}
+        </button>;
+        return <button key={item.id} type="button" aria-label={item.label} aria-current={active ? "page" : undefined} onClick={() => onNavigate(item.id)} className={tab(active)}>{dot(active)}<Icon aria-hidden="true" className={`size-[22px] ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`} />{item.shortLabel}</button>;
+      })}
+      <button type="button" aria-label="Mais opções" onClick={onMore} className={tab(moreActive)}>{dot(moreActive)}<MoreHorizontal aria-hidden="true" className={`size-[22px] ${moreActive ? "stroke-[2.4]" : "stroke-[1.8]"}`} />Mais</button>
+    </div>
+  </nav>;
+}
 
 const labels: Record<ResourceName, { singular: string; plural: string; action: string }> = {
   incomes: { singular: "ganho", plural: "Ganhos", action: "Novo ganho" },
@@ -366,7 +388,7 @@ export function Dashboard() {
       {view === "services" ? <ServiceCatalog services={services} loading={catalogLoading} error={catalogError} onReload={reloadServices} /> : view === "clients" ? (operationsLoading ? <p>Carregando clientes...</p> : <ClientsView />) : view === "products" ? (operationsLoading ? <p>Carregando estoque...</p> : <ProductsView />) : view === "profits" ? <ProfitsView /> : view === "overview" ? <OverviewView /> : view === "agenda" ? <AgendaView onLegacyAdd={(date) => openDialog("appointments", date)} /> : view === "workorders" ? <WorkOrdersView /> : view === "inspections" ? <InspectionsView /> : view === "finance" ? <FinanceView onNewExpense={() => openDialog("expenses")} /> : view === "invoices" ? <InvoicesView /> : view === "calculator" ? <CalculatorView /> : view === "settings" ? <SettingsView /> : loading && Object.values(data).every((items) => items.length === 0) ? <div className="grid min-h-[60vh] place-items-center"><div className="text-center"><LoaderCircle className="mx-auto size-7 animate-spin text-red-600" /><p className="mt-3 text-sm text-neutral-500">Carregando sua gestão...</p></div></div> : view === "quotes" ? <QuotesView /> : <RecordsView resource={view} data={data} onOpen={(date) => openDialog(view, date)} onChanged={loadData} onDelete={deleteRecord} />}
     </div></main>
 
-    <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-neutral-200 bg-white px-1 pb-[max(.4rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_24px_rgba(0,0,0,.06)] lg:hidden" aria-label="Navegação móvel">{navItems.filter((item) => item.mobileShortcut).map((item) => { const Icon = item.icon; const active = view === item.id; return <button key={item.id} type="button" aria-label={item.label} aria-current={active ? "page" : undefined} onClick={() => navigate(item.id)} className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 ${active ? "text-red-700" : "text-neutral-500"}`}><Icon aria-hidden="true" className={`size-5 ${active ? "stroke-[2.5]" : ""}`} />{item.shortLabel}</button>; })}<button type="button" aria-label="Mais opções" onClick={() => setMobileMenu(true)} className="flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-xs font-medium text-neutral-500"><MoreHorizontal aria-hidden="true" className="size-5" />Mais</button></nav>
+    <MobileNav view={view} onNavigate={(id) => navigate(id)} onMore={() => setMobileMenu(true)} />
     <RecordDialog key={`${dialogResource}-${dialogOpen ? "open" : "closed"}`} resource={dialogResource} open={dialogOpen} onOpenChange={setDialogOpen} onCreated={loadData} services={services} catalogLoading={catalogLoading} catalogError={catalogError} presetDate={presetDate} />
     <InstallApp />
   </div></GestaoProvider></OperationsContext.Provider>;
