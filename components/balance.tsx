@@ -217,11 +217,10 @@ export function TaxSettingsPanel() {
 
 /* ------------------------- preço com imposto embutido ------------------------- */
 let rateCache: { settings: TaxSettings; context: TaxContext } | null = null;
-/** Arredonda para cima sem exagero: vai para o próximo múltiplo de R$ 5 só se isso custar até R$ 1,00 a mais;
-    senão, só fecha no real inteiro. Ex.: 74,47 → 75; 117,03 → 118; 505,32 → 506; 99,20 → 100. */
+/** Arredonda o total para cima até o próximo valor terminado em 0 ou 5.
+    Ex.: 113,20 → 115; 116,00 → 120; 117,03 → 120; 74,47 → 75. Se já terminar em 0 ou 5, fica como está. */
 export function roundUpPrice(cents: number) {
-  const five = Math.ceil(cents / 500) * 500, real = Math.ceil(cents / 100) * 100;
-  return five - cents <= 100 ? five : real;
+  return Math.ceil(cents / 500) * 500;
 }
 const roundUpReais = roundUpPrice;
 const toText = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
