@@ -3,11 +3,12 @@
 /* Seletor de serviços do catálogo para orçamentos: busca, filtro por área, agrupamento por categoria,
    foto, descrição e preço. Permite adicionar vários serviços sem fechar. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ImageOff, Plus, Search, Sparkles, X } from "lucide-react";
+import { Check, Plus, Search, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/kit";
-import { catalogCall, segmentLabels, serviceImageUrl, type CatalogSegment, type ServiceCategory } from "@/lib/gestao";
+import { catalogCall, segmentLabels, type CatalogSegment, type ServiceCategory } from "@/lib/gestao";
+import { serviceImageSrc } from "@/lib/service-art";
 import { groupServices, type Service } from "@/lib/service-catalog";
 
 const brl = (cents: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
@@ -70,7 +71,7 @@ export function ServicePicker({ services, onAdd, addedCount, disabled = false, l
             const count = addedCount(s.id), priced = s.priceCents !== null, justAdded = flash === s.id;
             return <li key={s.id}><button type="button" disabled={!priced} onClick={() => { onAdd(s); setFlash(s.id); }}
               className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition active:scale-[.99] disabled:cursor-not-allowed disabled:opacity-55 ${justAdded ? "border-emerald-400 bg-emerald-50" : count ? "border-red-200 bg-red-50/40 hover:border-red-300" : "border-neutral-200 bg-white hover:border-neutral-300 hover:shadow-sm"}`}>
-              {s.imagePath ? <img src={serviceImageUrl(s.imagePath)} alt="" loading="lazy" className="size-14 shrink-0 rounded-lg object-cover" /> : <span className="grid size-14 shrink-0 place-items-center rounded-lg bg-neutral-100 text-neutral-300"><ImageOff className="size-5" /></span>}
+              <img src={serviceImageSrc(s, s.category, segmentOf.get(s.category))} alt="" loading="lazy" className="h-14 w-[4.75rem] shrink-0 rounded-lg object-cover" />
               <span className="min-w-0 flex-1">
                 <span className="block font-medium leading-snug text-neutral-900">{s.name}</span>
                 {s.description && <span className="mt-0.5 block line-clamp-1 text-xs text-neutral-500">{s.description}</span>}

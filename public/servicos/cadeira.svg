@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fafafa"/><stop offset="1" stop-color="#f0f0f1"/></linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b5563"/><stop offset="1" stop-color="#1f2328"/></linearGradient>
+<linearGradient id="paint" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef1c2b"/><stop offset="1" stop-color="#a3000b"/></linearGradient>
+<linearGradient id="fabric" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b6470"/><stop offset="1" stop-color="#3b4048"/></linearGradient></defs>
+<rect width="400" height="300" fill="url(#bg)"/>
+<circle cx="200" cy="148" r="122" fill="#fde8e9"/>
+<circle cx="200" cy="148" r="122" fill="none" stroke="#ffffff" stroke-width="6" opacity=".7"/>
+<ellipse cx="200" cy="252" rx="80" ry="8" fill="#000" opacity=".10"/>
+<rect x="152" y="58" width="96" height="108" rx="20" fill="url(#fabric)"/><rect x="162" y="68" width="76" height="88" rx="14" fill="#fff" fill-opacity=".1"/>
+<rect x="138" y="160" width="124" height="34" rx="12" fill="url(#fabric)"/><rect x="146" y="164" width="108" height="16" rx="8" fill="#fff" fill-opacity=".16"/>
+<path d="M150,194 L140,250 M250,194 L260,250 M170,194 L174,236 M230,194 L226,236" stroke="#8b5a2b" stroke-width="9" stroke-linecap="round"/><path transform="translate(92 86) scale(1.1)" d="M0,-14 C2,-4 4,-2 14,0 C4,2 2,4 0,14 C-2,4 -4,2 -14,0 C-4,-2 -2,-4 0,-14Z" fill="#f5b301"/><path transform="translate(316 80) scale(0.9)" d="M0,-14 C2,-4 4,-2 14,0 C4,2 2,4 0,14 C-2,4 -4,2 -14,0 C-4,-2 -2,-4 0,-14Z" fill="#f5b301"/><circle cx="330" cy="124" r="9" fill="#ffffff" fill-opacity=".85" stroke="#38bdf8" stroke-width="2.5"/><circle cx="326.85" cy="120.85" r="1.98" fill="#ffffff"/><circle cx="72" cy="130" r="7" fill="#ffffff" fill-opacity=".85" stroke="#38bdf8" stroke-width="2.5"/><circle cx="69.55" cy="127.55" r="1.54" fill="#ffffff"/>
+</svg>

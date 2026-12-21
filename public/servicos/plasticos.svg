@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fafafa"/><stop offset="1" stop-color="#f0f0f1"/></linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b5563"/><stop offset="1" stop-color="#1f2328"/></linearGradient>
+<linearGradient id="paint" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef1c2b"/><stop offset="1" stop-color="#a3000b"/></linearGradient>
+<linearGradient id="fabric" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b6470"/><stop offset="1" stop-color="#3b4048"/></linearGradient></defs>
+<rect width="400" height="300" fill="url(#bg)"/>
+<circle cx="200" cy="148" r="122" fill="#fde8e9"/>
+<circle cx="200" cy="148" r="122" fill="none" stroke="#ffffff" stroke-width="6" opacity=".7"/>
+<ellipse cx="200" cy="246" rx="140" ry="10" fill="#000" opacity=".10"/>
+<path d="M54,170 Q60,120 120,112 L282,112 Q340,120 348,170 L348,212 Q348,226 334,226 L68,226 Q54,226 54,212 Z" fill="url(#paint)"/>
+<path d="M54,186 L348,186 L348,214 Q348,228 334,228 L68,228 Q54,228 54,214 Z" fill="#1f2328"/>
+<rect x="132" y="150" width="138" height="28" rx="10" fill="#3b4048"/><path d="M144,164 L258,164" stroke="#6b7280" stroke-width="3"/>
+<path d="M76,204 Q200,192 326,204" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity=".55" fill="none"/>
+<rect x="70" y="134" width="40" height="20" rx="8" fill="#fff6d5"/><rect x="292" y="134" width="40" height="20" rx="8" fill="#fff6d5"/><path transform="translate(320 92) scale(1.2)" d="M0,-14 C2,-4 4,-2 14,0 C4,2 2,4 0,14 C-2,4 -4,2 -14,0 C-4,-2 -2,-4 0,-14Z" fill="#f5b301"/><path transform="translate(96 96) scale(0.8)" d="M0,-14 C2,-4 4,-2 14,0 C4,2 2,4 0,14 C-2,4 -4,2 -14,0 C-4,-2 -2,-4 0,-14Z" fill="#f5b301"/>
+</svg>

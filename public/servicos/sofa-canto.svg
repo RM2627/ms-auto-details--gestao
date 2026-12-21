@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fafafa"/><stop offset="1" stop-color="#f0f0f1"/></linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b5563"/><stop offset="1" stop-color="#1f2328"/></linearGradient>
+<linearGradient id="paint" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef1c2b"/><stop offset="1" stop-color="#a3000b"/></linearGradient>
+<linearGradient id="fabric" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b6470"/><stop offset="1" stop-color="#3b4048"/></linearGradient></defs>
+<rect width="400" height="300" fill="url(#bg)"/>
+<circle cx="200" cy="148" r="122" fill="#fde8e9"/>
+<circle cx="200" cy="148" r="122" fill="none" stroke="#ffffff" stroke-width="6" opacity=".7"/>
+<ellipse cx="200" cy="240" rx="160" ry="9" fill="#000" opacity=".10"/>
+<rect x="70" y="96" width="210" height="76" rx="16" fill="url(#fabric)"/><rect x="40" y="140" width="250" height="62" rx="14" fill="url(#fabric)"/>
+<rect x="240" y="96" width="76" height="120" rx="16" fill="url(#fabric)"/><rect x="232" y="140" width="128" height="96" rx="14" fill="url(#fabric)"/>
+<rect x="78" y="104" width="60" height="60" rx="12" fill="#fff" fill-opacity=".1"/><rect x="146" y="104" width="60" height="60" rx="12" fill="#fff" fill-opacity=".1"/>
+<rect x="48" y="160" width="84" height="30" rx="10" fill="#fff" fill-opacity=".16"/><rect x="140" y="160" width="84" height="30" rx="10" fill="#fff" fill-opacity=".16"/><rect x="242" y="160" width="108" height="66" rx="12" fill="#fff" fill-opacity=".16"/>
+<rect x="26" y="124" width="34" height="84" rx="14" fill="url(#fabric)"/><rect x="44" y="204" width="10" height="26" rx="3" fill="#1f2328"/><rect x="344" y="232" width="10" height="20" rx="3" fill="#1f2328"/><path transform="translate(96 80) scale(1.0)" d="M0,-14 C2,-4 4,-2 14,0 C4,2 2,4 0,14 C-2,4 -4,2 -14,0 C-4,-2 -2,-4 0,-14Z" fill="#f5b301"/><path transform="translate(330 96) scale(0.8)" d="M0,-14 C2,-4 4,-2 14,0 C4,2 2,4 0,14 C-2,4 -4,2 -14,0 C-4,-2 -2,-4 0,-14Z" fill="#f5b301"/>
+</svg>

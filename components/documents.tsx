@@ -5,7 +5,8 @@ import { ArrowLeft, Printer } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { PrivateImage } from "@/components/inspections";
 import { VehicleDiagram, damageLabel, regionLabel } from "@/components/vehicle-diagram";
-import { asSegment, groupBySegment, segmentLabels, brl, catalogCall, serviceImageUrl, dateBR, dateTimeBR, decisionLabel, errorMessage, hhmm, paymentLabels, plateLabel, read, vehicleName, workOrderLabel, type CatalogData, type ClientRow, type InspectionDetail, type QuoteDetail, type Settings, type Vehicle, type WorkOrderDetail } from "@/lib/gestao";
+import { serviceImageSrc } from "@/lib/service-art";
+import { asSegment, groupBySegment, segmentLabels, brl, catalogCall, dateBR, dateTimeBR, decisionLabel, errorMessage, hhmm, paymentLabels, plateLabel, read, vehicleName, workOrderLabel, type CatalogData, type ClientRow, type InspectionDetail, type QuoteDetail, type Settings, type Vehicle, type WorkOrderDetail } from "@/lib/gestao";
 import { quoteLink, sitePath } from "@/lib/site-path";
 
 export type DocType = "orcamento" | "os" | "vistoria" | "comprovante" | "catalogo";
@@ -120,11 +121,11 @@ function InspectionDoc({ d }: { d: InspectionDetail }) {
 
 /* ------------------------------- catálogo ------------------------------- */
 function CatalogDoc({ d, settings }: { d: CatalogData; settings: Settings }) {
-  const area = asSegment(d.segment), photos = d.categories.some((g) => g.services.some((x) => x.imagePath));
+  const area = asSegment(d.segment), photos = true;
   return <Sheet settings={settings} type="catalogo" number="" meta={<>{area && <p className="font-semibold">{segmentLabels[area]}</p>}<p>Atualizado em {dateBR(new Date().toISOString().slice(0, 10))}</p></>}>
     {d.categories.length === 0 && <p className="text-neutral-500">Nenhum serviço disponível com preço definido.</p>}
     {groupBySegment(d.categories).map((g) => <div key={g.segment}>{!area && <h2 className="doc-avoid mb-1 mt-6 border-b-2 border-neutral-900 pb-1 text-[15px] font-black uppercase tracking-wide first:mt-0">{segmentLabels[g.segment]}</h2>}
-    {g.categories.map((c) => <section key={c.name}><H>{c.name}</H><table className="w-full border-collapse"><tbody>{c.services.map((s) => <tr key={s.name} className="doc-avoid border-b border-neutral-200 align-top">{photos && <td className="w-20 py-2.5 pr-3">{s.imagePath ? <img src={serviceImageUrl(s.imagePath)} alt="" className="size-16 rounded-lg object-cover" /> : null}</td>}<td className="py-2.5 pr-4"><p className="font-semibold">{s.name}</p>{s.description && <p className="mt-0.5 text-[12px] text-neutral-600">{s.description}</p>}</td>{d.showPrices && <td className="w-32 py-2.5 text-right text-base font-bold tabular-nums">{s.priceCents != null ? brl(s.priceCents) : ""}</td>}</tr>)}</tbody></table></section>)}</div>)}
+    {g.categories.map((c) => <section key={c.name}><H>{c.name}</H><table className="w-full border-collapse"><tbody>{c.services.map((s) => <tr key={s.name} className="doc-avoid border-b border-neutral-200 align-top">{photos && <td className="w-28 py-2.5 pr-3"><img src={serviceImageSrc(s, c.name, g.segment)} alt="" className="h-[4.5rem] w-24 rounded-lg object-cover" /></td>}<td className="py-2.5 pr-4"><p className="font-semibold">{s.name}</p>{s.description && <p className="mt-0.5 text-[12px] text-neutral-600">{s.description}</p>}</td>{d.showPrices && <td className="w-32 py-2.5 text-right text-base font-bold tabular-nums">{s.priceCents != null ? brl(s.priceCents) : ""}</td>}</tr>)}</tbody></table></section>)}</div>)}
     <p className="text-[12px] text-neutral-600">{d.showPrices ? "Valores por unidade de serviço." : "Solicite um orçamento para receber os valores."}</p>
   </Sheet>;
 }

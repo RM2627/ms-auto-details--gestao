@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { MessageCircle, Printer } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { camelize, rpc } from "@/lib/api-client";
-import { asSegment, groupBySegment, segmentLabels, serviceImageUrl, type CatalogData, type CatalogSegment } from "@/lib/gestao";
+import { asSegment, groupBySegment, segmentLabels, type CatalogData, type CatalogSegment } from "@/lib/gestao";
+import { serviceImageSrc } from "@/lib/service-art";
 
 const money = (v: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v / 100);
 
@@ -46,7 +47,7 @@ export default function PublicCatalogPage() {
           {!area && <h2 className="border-b-2 border-neutral-950 pb-2 text-xl font-black uppercase tracking-wide">{segmentLabels[g.segment]}</h2>}
           {area && <h2 className="sr-only">{segmentLabels[g.segment]}</h2>}
           {g.categories.map((c) => { const i = data.categories.indexOf(c); return <section key={c.name} id={`cat-${i}`} className="scroll-mt-32"><h3 className="mb-3 flex items-center gap-2 text-lg font-bold"><span className="h-5 w-1.5 rounded bg-[#d9000f]" />{c.name}</h3>
-          <ul className="divide-y rounded-2xl border">{c.services.map((s) => <li key={s.name} className="flex gap-4 p-4 break-inside-avoid">{s.imagePath ? <img src={serviceImageUrl(s.imagePath)} alt={s.name} loading="lazy" className="size-24 shrink-0 rounded-xl object-cover sm:size-28" /> : null}<div className="flex min-w-0 flex-1 flex-col justify-between gap-2 sm:flex-row sm:items-start"><div className="min-w-0"><p className="font-semibold">{s.name}</p>{s.description && <p className="mt-1 text-sm leading-6 text-neutral-600">{s.description}</p>}</div>{data.showPrices && s.priceCents != null && <p className="shrink-0 text-lg font-bold tabular-nums">{money(s.priceCents)}</p>}</div></li>)}</ul>
+          <ul className="divide-y rounded-2xl border">{c.services.map((s) => <li key={s.name} className="flex gap-4 p-4 break-inside-avoid"><img src={serviceImageSrc(s, c.name, c.segment)} alt={s.name} loading="lazy" className="h-24 w-32 shrink-0 rounded-xl object-cover sm:h-28 sm:w-[9.25rem]" /><div className="flex min-w-0 flex-1 flex-col justify-between gap-2 sm:flex-row sm:items-start"><div className="min-w-0"><p className="font-semibold">{s.name}</p>{s.description && <p className="mt-1 text-sm leading-6 text-neutral-600">{s.description}</p>}</div>{data.showPrices && s.priceCents != null && <p className="shrink-0 text-lg font-bold tabular-nums">{money(s.priceCents)}</p>}</div></li>)}</ul>
         </section>; })}
         </div>)}
         <div className="flex flex-wrap justify-center gap-2 print:hidden">{wa && <a href={`${wa}?text=${encodeURIComponent("Olá! Vi o catálogo de serviços e gostaria de um orçamento.")}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#d9000f] px-4 font-semibold text-white"><MessageCircle className="size-4" />Pedir orçamento</a>}<button type="button" onClick={() => window.print()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 font-medium"><Printer className="size-4" />Salvar PDF</button></div>
