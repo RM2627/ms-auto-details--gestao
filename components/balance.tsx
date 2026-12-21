@@ -217,9 +217,12 @@ export function TaxSettingsPanel() {
 
 /* ------------------------- preço com imposto embutido ------------------------- */
 let rateCache: { settings: TaxSettings; context: TaxContext } | null = null;
+/** Arredonda para cima, para o real inteiro (sem centavos quebrados). */
+const roundUpReais = (cents: number) => Math.ceil(cents / 100) * 100;
 function scaleDraft(draft: QuoteDraft, factor: number): QuoteDraft {
-  const up = (text: string) => { if (!text.trim()) return text; try { const c = parseMoneyInput(text, true); return (Math.ceil(c * factor) / 100).toFixed(2).replace(".", ","); } catch { return text; } };
-  return { ...draft, items: draft.items.map((i) => ({ ...i, unitPrice: up(i.unitPrice) })), travel: up(draft.travel), extra: up(draft.extra), discountValue: draft.discountType === "fixed" ? up(draft.discountValue) : draft.discountValue };
+  const up = (text: string) => { if (!text.trim()) return text; try { const c = parseMoneyInput(text, true); return c ? (roundUpReais(c * factor) / 100).toFixed(2).replace(".", ",") : text; } catch { return text; } };
+  // O desconto em reais fica como está: assim o total arredondado continua cobrindo o imposto.
+  return { ...draft, items: draft.items.map((i) => ({ ...i, unitPrice: up(i.unitPrice) })), travel: up(draft.travel), extra: up(draft.extra) };
 }
 
 /** Mostra quanto cobrar para cobrir o imposto estimado e ajusta os preços do orçamento, se você quiser. */
@@ -232,7 +235,7 @@ export function TaxCover({ draft, onChange, totalCents }: { draft: QuoteDraft; o
   const value = rate ?? (mei ? "0" : String(suggested ?? 0).replace(".", ","));
   const r = Number(value.replace(",", "."));
   const valid = Number.isFinite(r) && r >= 0 && r < 60;
-  const gross = valid ? grossUp(totalCents, r) : totalCents;
+  const gross = valid ? roundUpReais(grossUp(totalCents, r)) : totalCents;
   const button = undo
     ? <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => { onChange(undo); setUndo(null); }}><Undo2 />Desfazer</Button>
     : <Button type="button" size="sm" variant="outline" className="min-h-10" disabled={!valid || r <= 0} onClick={() => { setUndo(draft); onChange(scaleDraft(draft, 1 / (1 - r / 100))); toast.success("Preços ajustados para cobrir o imposto."); }}><Percent />Ajustar preços</Button>;
@@ -241,7 +244,7 @@ export function TaxCover({ draft, onChange, totalCents }: { draft: QuoteDraft; o
       <div className="w-32 shrink-0"><label className="text-xs font-medium text-neutral-600" htmlFor="tax-cover-rate">Imposto estimado</label><div className="relative mt-1"><Input id="tax-cover-rate" inputMode="decimal" value={value} onChange={(e) => { setRate(e.target.value); setUndo(null); }} className="h-10 pr-8" /><Percent className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-neutral-400" /></div></div>
       {button}
     </div>
-    <p className="leading-6 text-neutral-700">{undo && valid ? <>Preços ajustados para cobrir {pct(r)}. Sobra depois do imposto: <strong className="text-neutral-950">{brl(Math.floor(totalCents * (1 - r / 100)))}</strong>.</> : valid && r > 0 ? <>Para sobrar <strong>{brl(totalCents)}</strong>, cobre <strong className="text-neutral-950">{brl(gross)}</strong> <span className="text-neutral-500">(+{brl(gross - totalCents)})</span>.</> : mei ? "No MEI o imposto é fixo por mês, não por serviço. Informe um % se quiser embutir mesmo assim." : "Informe o % de imposto para ver o preço que cobre o imposto."}</p>
+    <p className="leading-6 text-neutral-700">{undo && valid ? <>Preços ajustados (arredondados para o real) para cobrir {pct(r)}. Sobra depois do imposto: <strong className="text-neutral-950">{brl(Math.floor(totalCents * (1 - r / 100)))}</strong>.</> : valid && r > 0 ? <>Para sobrar <strong>{brl(totalCents)}</strong>, cobre <strong className="text-neutral-950">{brl(gross)}</strong> <span className="text-neutral-500">(+{brl(gross - totalCents)}, arredondado para o real)</span>.</> : mei ? "No MEI o imposto é fixo por mês, não por serviço. Informe um % se quiser embutir mesmo assim." : "Informe o % de imposto para ver o preço que cobre o imposto."}</p>
     <p className="text-xs leading-5 text-neutral-500">{mei ? `Regime MEI · DAS de ${brl(data.settings.meiDasCents)} por mês.` : `% sugerido: alíquota estimada do Simples neste mês${data.settings.regime === "a_definir" ? " (regime ainda não definido)" : ""}.`}</p>
   </div>;
 }
