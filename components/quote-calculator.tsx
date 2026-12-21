@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ServicePicker } from "@/components/service-picker";
+import { TaxCover } from "@/components/balance";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { addCatalogService, calculateQuoteDraft, MAX_QUOTE_ITEMS, parseMoneyInput, type QuoteCalculation, type QuoteDraft, type QuoteItemDraft } from "@/lib/quote-calculator";
 import type { Service } from "@/lib/service-catalog";
@@ -101,6 +102,7 @@ export function QuoteCalculator({ draft, onChange, services, catalogLoading = fa
     <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-neutral-600" aria-live="polite" aria-atomic="true">
       {calculation ? <QuoteTotals calculation={calculation} /> : <p role="alert" className="text-sm text-red-700">{calculationError}</p>}
     </div>
+    {calculation && <TaxCover draft={draft} onChange={onChange} totalCents={calculation.totalCents} />}
   </fieldset>;
 }
 

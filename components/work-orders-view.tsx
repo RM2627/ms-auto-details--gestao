@@ -9,6 +9,7 @@ import { AreaField, ChoiceField, Empty, ErrorBox, Loading, Modal, PageHeader, Pi
 import { useGestao } from "@/components/gestao-context";
 import { JobContent } from "@/components/work-orders";
 import { IncomeWorkflowActions } from "@/components/service-workflow";
+import { ServiceStatementTab } from "@/components/balance";
 import { VehicleDiagram, damageLabel, regionLabel } from "@/components/vehicle-diagram";
 import { brl, dateBR, dateTimeBR, errorMessage, hhmm, ops, plateLabel, read, vehicleName, whatsappLink, workOrderLabel, workOrderSteps, type WorkOrderDetail, type WorkOrderRow, type WorkOrderStatus } from "@/lib/gestao";
 import { sitePath } from "@/lib/site-path";
@@ -70,7 +71,7 @@ function NextStep({ detail, onDone }: { detail: WorkOrderDetail; onDone: () => v
 export function WorkOrderDetailView({ appointmentId }: { appointmentId: number }) {
   const { revision, navigate, bump, clients } = useGestao();
   const { data, error, loading, reload } = useLoad(() => read<WorkOrderDetail | null>("work_order", { id: appointmentId }), [appointmentId, revision]);
-  const [tab, setTab] = useState<"resumo" | "execucao" | "historico">("resumo");
+  const [tab, setTab] = useState<"resumo" | "execucao" | "extrato" | "historico">("resumo");
   const [responsible, setResponsible] = useState<string | null>(null);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (loading && data === null) return <Loading />;
@@ -83,7 +84,8 @@ export function WorkOrderDetailView({ appointmentId }: { appointmentId: number }
     <div className="flex flex-wrap items-center gap-2"><Pill tone={workOrderTone(w.status)}>{workOrderLabel(w.status)}</Pill><span className="text-sm text-neutral-500">Aberta em {dateTimeBR(w.createdAt)}</span></div>
     {w.status !== "cancelado" && <ol className="grid grid-cols-6 gap-1" aria-label="Etapas da OS">{workOrderSteps.map((s, i) => <li key={s.id} className="min-w-0"><div className={`h-1.5 rounded-full ${i <= idx ? "bg-red-700" : "bg-neutral-200"}`} /><p className={`mt-1 truncate text-[11px] ${i === idx ? "font-semibold text-neutral-950" : "text-neutral-500"}`}>{s.short}</p></li>)}</ol>}
     {w.status !== "cancelado" && <NextStep detail={data} onDone={reload} />}
-    <Segmented label="Seções da OS" value={tab} onChange={setTab} options={[{ value: "resumo", label: "Resumo" }, { value: "execucao", label: "Checklist e fotos" }, { value: "historico", label: `Histórico ${data.events.length}` }]} />
+    <Segmented label="Seções da OS" value={tab} onChange={setTab} options={[{ value: "resumo", label: "Resumo" }, { value: "execucao", label: "Checklist e fotos" }, { value: "extrato", label: "Extrato" }, { value: "historico", label: `Histórico ${data.events.length}` }]} />
+    {tab === "extrato" && <ServiceStatementTab appointmentId={a.id} finished={finished} />}
     {tab === "resumo" && <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex gap-3 rounded-xl border p-3"><UserRound className="mt-0.5 size-5 text-neutral-400" /><div className="min-w-0"><p className="font-semibold">{a.client}</p><p className="text-sm text-neutral-500">{data.client?.phone || a.phone || "Sem telefone"}</p></div></div>

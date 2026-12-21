@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 9 de 13. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 9 de 14. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- Alterações administrativas da nova interface.
 -- ms_ops foi dividida em duas partes (ms_ops e ms_ops_b) só para caber no SQL Editor; o comportamento é o mesmo.

@@ -6,11 +6,12 @@ import { Brand } from "@/components/brand";
 import { PrivateImage } from "@/components/inspections";
 import { VehicleDiagram, damageLabel, regionLabel } from "@/components/vehicle-diagram";
 import { serviceImageSrc } from "@/lib/service-art";
+import { EstimateNotice, MonthSummaryContent, ServiceStatementContent, taxCall, type MonthData, type ServiceStatementData } from "@/components/balance";
 import { asSegment, groupBySegment, segmentLabels, brl, catalogCall, dateBR, dateTimeBR, decisionLabel, errorMessage, hhmm, paymentLabels, plateLabel, read, vehicleName, workOrderLabel, type CatalogData, type ClientRow, type InspectionDetail, type QuoteDetail, type Settings, type Vehicle, type WorkOrderDetail } from "@/lib/gestao";
 import { quoteLink, sitePath } from "@/lib/site-path";
 
-export type DocType = "orcamento" | "os" | "vistoria" | "comprovante" | "catalogo";
-const titles: Record<DocType, string> = { orcamento: "Orçamento", os: "Ordem de serviço", vistoria: "Relatório de vistoria", comprovante: "Comprovante de conclusão", catalogo: "Catálogo de serviços" };
+export type DocType = "orcamento" | "os" | "vistoria" | "comprovante" | "catalogo" | "extrato" | "balanco";
+const titles: Record<DocType, string> = { orcamento: "Orçamento", os: "Ordem de serviço", vistoria: "Relatório de vistoria", comprovante: "Comprovante de conclusão", catalogo: "Catálogo de serviços", extrato: "Extrato do serviço", balanco: "Balanço mensal" };
 const pad = (n: number | string) => String(n).padStart(4, "0");
 
 /* ------------------------- estrutura da folha ------------------------- */
@@ -130,6 +131,17 @@ function CatalogDoc({ d, settings }: { d: CatalogData; settings: Settings }) {
   </Sheet>;
 }
 
+/* -------------------- documentos internos (não vão ao cliente) -------------------- */
+function InternalDoc({ type, data, settings, month }: { type: "extrato" | "balanco"; data: ServiceStatementData & MonthData; settings: Settings; month: string }) {
+  const [y, m] = month.split("-").map(Number);
+  const raw = type === "balanco" && y ? new Date(y, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) : "";
+  const monthName = raw.charAt(0).toUpperCase() + raw.slice(1);
+  return <Sheet settings={settings} type={type} number={type === "extrato" ? pad(data.workOrder?.number ?? data.appointment.id) : ""} meta={<><p className="font-semibold">{monthName}</p><p>Uso interno · não é nota fiscal</p><p>Gerado em {dateBR(new Date().toISOString().slice(0, 10))}</p></>}>
+    {type === "extrato" ? <ServiceStatementContent d={data} /> : <MonthSummaryContent d={data} />}
+    <EstimateNotice />
+  </Sheet>;
+}
+
 /* --------------------------------- página --------------------------------- */
 export function DocumentPage() {
   const [state, setState] = useState<{ type: DocType; data: unknown } | null>(null), [error, setError] = useState("");
@@ -137,6 +149,12 @@ export function DocumentPage() {
     const params = new URLSearchParams(window.location.search), type = params.get("tipo") as DocType, id = Number(params.get("id"));
     if (type === "catalogo") {
       Promise.all([catalogCall<CatalogData>("catalog", { prices: params.get("precos") !== "0", ...(asSegment(params.get("area")) ? { segment: params.get("area") } : {}) }), read<Settings>("settings")]).then(([data, settings]) => { setState({ type, data: { data, settings } }); document.title = `Catálogo de serviços${asSegment(params.get("area")) ? ` — ${segmentLabels[asSegment(params.get("area"))!]}` : ""} — ${settings.tradeName}`; }).catch((e) => setError(errorMessage(e)));
+      return;
+    }
+    if (type === "extrato" || type === "balanco") {
+      const month = params.get("mes") ?? "";
+      const load = type === "extrato" ? taxCall<ServiceStatementData>("service", { id }) : taxCall<MonthData>("month", { month });
+      Promise.all([load, read<Settings>("settings")]).then(([data, settings]) => { setState({ type, data: { data, settings, month } }); document.title = `${titles[type]} ${type === "extrato" ? pad(id) : month} — ${settings.tradeName}`; }).catch((e) => setError(errorMessage(e)));
       return;
     }
     if (!titles[type] || !Number.isInteger(id) || id <= 0) { setTimeout(() => setError("Documento inválido."), 0); return; }
@@ -149,6 +167,6 @@ export function DocumentPage() {
       <div className="flex items-center gap-2"><p className="hidden text-xs text-neutral-600 sm:block">No celular: Imprimir → “Salvar como PDF”, depois compartilhe o arquivo.</p><button type="button" onClick={() => window.print()} disabled={!state} className="inline-flex items-center gap-1.5 rounded-lg bg-[#d9000f] px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50"><Printer className="size-4" />Salvar PDF / Imprimir</button></div>
     </div>
     {error ? <p role="alert" className="mx-auto max-w-lg rounded-xl bg-white p-6 text-center text-red-700">{error}</p> : !state ? <p role="status" className="text-center text-neutral-600">Preparando documento…</p> :
-      state.type === "catalogo" ? <CatalogDoc d={(state.data as { data: CatalogData }).data} settings={(state.data as { settings: Settings }).settings} /> : state.type === "orcamento" ? <QuoteDoc d={state.data as QuoteDetail} /> : state.type === "vistoria" ? <InspectionDoc d={state.data as InspectionDetail} /> : <WorkOrderDoc d={state.data as WorkOrderDetail} receipt={state.type === "comprovante"} />}
+      state.type === "extrato" || state.type === "balanco" ? <InternalDoc type={state.type} {...(state.data as { data: ServiceStatementData & MonthData; settings: Settings; month: string })} /> : state.type === "catalogo" ? <CatalogDoc d={(state.data as { data: CatalogData }).data} settings={(state.data as { settings: Settings }).settings} /> : state.type === "orcamento" ? <QuoteDoc d={state.data as QuoteDetail} /> : state.type === "vistoria" ? <InspectionDoc d={state.data as InspectionDetail} /> : <WorkOrderDoc d={state.data as WorkOrderDetail} receipt={state.type === "comprovante"} />}
   </main>;
 }

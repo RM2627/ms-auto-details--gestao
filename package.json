@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "test": "node --test tests/supabase-package.test.mjs tests/supabase-database.test.mjs tests/evolucao.test.mjs tests/migracao.test.mjs tests/notas-fiscais.test.mjs tests/pix.test.mjs tests/pix-sql.test.mjs tests/service-art.test.mjs",
+    "test": "node --test tests/supabase-package.test.mjs tests/supabase-database.test.mjs tests/evolucao.test.mjs tests/migracao.test.mjs tests/notas-fiscais.test.mjs tests/pix.test.mjs tests/pix-sql.test.mjs tests/service-art.test.mjs tests/tax-estimate.test.mjs tests/balanco.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "homologacao": "node scripts/homologacao.mjs",
     "homologacao:zerar": "node scripts/homologacao.mjs --zerar"

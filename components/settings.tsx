@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { AreaField, Form, Loading, PageHeader, Panel, TextField } from "@/components/kit";
 import { PixSettingsPanel } from "@/components/pix";
+import { TaxSettingsPanel } from "@/components/balance";
 import { useGestao } from "@/components/gestao-context";
 import { hhmm, ops, type Settings } from "@/lib/gestao";
 
@@ -41,5 +42,6 @@ export function SettingsView() {
     <PageHeader eyebrow="Empresa" title="Configurações" description="Dados da MS Auto Details usados nos documentos, no link do orçamento e na agenda." />
     {settings ? <SettingsForm settings={settings} /> : <Loading />}
     {settings && <PixSettingsPanel />}
+    {settings && <TaxSettingsPanel />}
   </div>;
 }
