@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "test": "node --test tests/supabase-package.test.mjs tests/supabase-database.test.mjs tests/evolucao.test.mjs tests/migracao.test.mjs tests/notas-fiscais.test.mjs",
+    "test": "node --test tests/supabase-package.test.mjs tests/supabase-database.test.mjs tests/evolucao.test.mjs tests/migracao.test.mjs tests/notas-fiscais.test.mjs tests/pix.test.mjs tests/pix-sql.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "homologacao": "node scripts/homologacao.mjs",
     "homologacao:zerar": "node scripts/homologacao.mjs --zerar"
@@ -17,6 +17,7 @@
     "@base-ui/react": "^1.7.0",
     "@hookform/resolvers": "^5.7.1",
     "@shadcn/react": "^0.3.0",
+    "@types/qrcode": "^1.5.6",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "cmdk": "^1.1.1",
@@ -26,6 +27,7 @@
     "lucide-react": "^1.31.0",
     "next": "16.2.6",
     "next-themes": "^0.4.6",
+    "qrcode": "^1.5.4",
     "radix-ui": "^1.6.7",
     "react": "19.2.6",
     "react-day-picker": "^10.0.1",

@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 2 de 12. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 2 de 13. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 -- Registros anteriores: o link marca public_responded_at; sem ele, a decisão foi tomada no painel. A data interna antiga é desconhecida e fica vazia.
 update quotes set decision_source=case when public_responded_at is not null then 'cliente_link' else 'interno' end,decided_at=public_responded_at where status<>'pendente' and decision_source is null;
 

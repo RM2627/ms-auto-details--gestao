@@ -11,6 +11,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import type { Appointment, Income, Quote } from "@/lib/types";
 import { useOperations } from "@/components/operations-shared";
 import { apiFetch } from "@/lib/api-client";
+import { PixChargeButton } from "@/components/pix";
 
 type Mode = "approve" | "complete" | "receive";
 type Record = Quote | Appointment | Income;
@@ -125,8 +126,8 @@ export function AppointmentWorkflowActions({ appointment, onChanged }: { appoint
   </>;
 }
 
-export function IncomeWorkflowActions({ income, onChanged }: { income: Income; onChanged: OnChanged }) {
+export function IncomeWorkflowActions({ income, onChanged, phone }: { income: Income; onChanged: OnChanged; phone?: string }) {
   if (income.status === "cancelado") return null;
-  return income.status === "pendente" ? <FormButton mode="receive" record={income} label="Receber" onChanged={onChanged} />
+  return income.status === "pendente" ? <div className="flex flex-wrap gap-2"><PixChargeButton amountCents={income.amountCents} reference={income.quoteId ? `ORC${income.quoteId}` : `GAN${income.id}`} phone={phone} clientName={income.client} /><FormButton mode="receive" record={income} label="Receber" onChanged={onChanged} /></div>
     : <ConfirmButton label="Marcar pendente" title="Voltar este ganho para A receber?" description="O valor será retirado dos ganhos recebidos e voltará a ficar pendente. O serviço realizado e seu histórico serão preservados." payload={{ resource: "incomes", id: income.id, status: "pendente" }} onChanged={onChanged} />;
 }

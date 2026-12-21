@@ -6,11 +6,11 @@ import { Button } from "@/components/ui/button";
 
 const when = (value?: string | null) => value ? new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "";
 
-export function PublicQuoteDecision({ token, status, respondedAt, decisionSource, decidedAt, expired = false }: { token: string; status: string; respondedAt?: string | null; decisionSource?: string | null; decidedAt?: string | null; expired?: boolean }) {
+export function PublicQuoteDecision({ token, status, respondedAt, decisionSource, decidedAt, expired = false, onDecided }: { token: string; status: string; respondedAt?: string | null; decisionSource?: string | null; decidedAt?: string | null; expired?: boolean; onDecided?: (quote: unknown) => void }) {
   const [busy, setBusy] = useState(""), [result, setResult] = useState(respondedAt || status !== "pendente" ? status : ""), [at, setAt] = useState(decidedAt || respondedAt || ""), [source, setSource] = useState(decisionSource || ""), [error, setError] = useState(""), [confirming, setConfirming] = useState("");
   async function decide(decision: string) {
     setBusy(decision); setError("");
-    try { const r = await rpc<{ decided_at?: string }>("ms_respond_quote", { p_token: token, p_decision: decision }, false); setResult(decision); setSource("cliente_link"); setAt(r?.decided_at || new Date().toISOString()); }
+    try { const r = await rpc<{ decided_at?: string }>("ms_respond_quote", { p_token: token, p_decision: decision }, false); setResult(decision); setSource("cliente_link"); setAt(r?.decided_at || new Date().toISOString()); onDecided?.(r); }
     catch (e) { setError(e instanceof Error ? e.message : "Não foi possível responder."); } finally { setBusy(""); setConfirming(""); }
   }
   if (result) return <div role="status" className={`rounded-2xl p-5 text-center ${result === "aprovado" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>

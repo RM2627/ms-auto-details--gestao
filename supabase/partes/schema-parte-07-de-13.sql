@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 7 de 12. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 7 de 13. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- Leitura administrativa da nova interface.
 -- ms_read foi dividida em duas partes (ms_read e ms_read_b) só para caber no SQL Editor; o comportamento é o mesmo.

@@ -11,6 +11,7 @@ import { useGestao } from "@/components/gestao-context";
 import { ConfirmAction, useOperations } from "@/components/operations-shared";
 import { QuoteCalculator, QuoteTotals } from "@/components/quote-calculator";
 import { QuoteShareContent } from "@/components/quote-share";
+import { PixChargeButton } from "@/components/pix";
 import { calculateQuoteDraft, draftFromCalculation, emptyQuoteDraft, type QuoteDraft } from "@/lib/quote-calculator";
 import { addDays, brl, dateBR, dateTimeBR, decisionLabel, errorMessage, hhmm, localToday, ops, plateLabel, quoteStatusLabel, read, vehicleName, type AppointmentRow, type QuoteDetail } from "@/lib/gestao";
 import { sitePath } from "@/lib/site-path";
@@ -205,6 +206,7 @@ export function QuoteDetailView({ id, initial = "view", onClose }: { id: number;
     <div className="grid gap-2 sm:grid-cols-2">
       {q.status === "pendente" && <Button className="min-h-11 bg-primary text-white hover:bg-[#b8000d]" onClick={() => setPanel("share")}><MessageCircle />Enviar ao cliente</Button>}
       {q.status !== "aprovado" && <Button variant="outline" className="min-h-11 border-emerald-300 text-emerald-800 hover:bg-emerald-50" onClick={() => setPanel("approve")}><ClipboardCheck />{q.status === "recusado" ? "Reaprovar no painel" : "Registrar aprovação"}</Button>}
+      {q.status === "aprovado" && q.income?.status === "pendente" && <PixChargeButton size="default" className="min-h-11" amountCents={q.income.amountCents} reference={`ORC${q.id}`} phone={q.phone} clientName={q.client} />}
       {q.status === "aprovado" && <Button className="min-h-11 bg-primary text-white hover:bg-[#b8000d]" onClick={() => setPanel("schedule")}><CalendarPlus />{active ? "Reagendar" : "Agendar atendimento"}</Button>}
       {active && !q.workOrderNumber && <Button variant="outline" className="min-h-11" onClick={async () => { try { await ops("work_order_open", { id: active.id }); toast.success("Ordem de serviço aberta."); bump(); await reload(); } catch (e) { toast.error(errorMessage(e)); } }}><Wrench />Gerar ordem de serviço</Button>}
       {q.status === "pendente" && <Button variant="outline" className="min-h-11" onClick={() => setPanel("edit")}><Pencil />Editar</Button>}

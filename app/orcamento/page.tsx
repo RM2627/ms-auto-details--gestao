@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { Car, MessageCircle, Printer } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { PublicQuoteDecision } from "@/components/public-quote-decision";
+import { PixCode } from "@/components/pix";
+import { pixPayload } from "@/lib/pix";
 import { rpc, camelize } from "@/lib/api-client";
 import type { QuoteCalculation } from "@/lib/quote-calculator";
 
@@ -13,6 +15,7 @@ type PublicQuote = {
   status: string; respondedAt: string | null; decisionSource: "cliente_link" | "interno" | null; decidedAt: string | null; terms: string; expired: boolean;
   vehicle: { brand: string; model: string; version: string; year: number | null; color: string } | null;
   company: { tradeName: string; contact: string; instagram: string; defaultTerms: string } | null;
+  pix?: { key: string; name: string; city: string; amountCents: number } | null;
 };
 
 export default function PublicQuotePage() {
@@ -54,7 +57,8 @@ export default function PublicQuotePage() {
           <div className="flex items-center justify-between rounded-2xl bg-neutral-950 px-5 py-4 text-white"><span className="text-sm font-semibold uppercase tracking-wider">Total</span><span className="text-2xl font-black tabular-nums">{money(quote.amountCents)}</span></div>
         </section>
         {terms && <section><h2 className="mb-1 font-bold">Condições</h2><p className="whitespace-pre-wrap text-sm leading-6 text-neutral-700">{terms}</p></section>}
-        <div className="print:hidden"><PublicQuoteDecision token={token} status={quote.status} respondedAt={quote.respondedAt} decisionSource={quote.decisionSource} decidedAt={quote.decidedAt} expired={quote.expired} /></div>
+        <div className="print:hidden"><PublicQuoteDecision token={token} status={quote.status} respondedAt={quote.respondedAt} decisionSource={quote.decisionSource} decidedAt={quote.decidedAt} expired={quote.expired} onDecided={(r) => { if (r) setQuote(camelize(r) as PublicQuote); }} /></div>
+        {quote.pix && <PublicPix quote={quote} />}
         <div className="flex flex-wrap justify-center gap-2 print:hidden">
           {digits.length >= 10 && <a href={`https://wa.me/${digits.length <= 11 ? `55${digits}` : digits}?text=${encodeURIComponent(`Olá! Tenho uma dúvida sobre o orçamento nº ${String(quote.id).padStart(4, "0")}.`)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-medium"><MessageCircle className="size-4" />Falar com a {company?.tradeName || "MS"}</a>}
           <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-medium"><Printer className="size-4" />Salvar PDF</button>
@@ -63,4 +67,15 @@ export default function PublicQuotePage() {
       </div>
     </article>
   </main>;
+}
+
+function PublicPix({ quote }: { quote: PublicQuote }) {
+  const pix = quote.pix!;
+  let code = "";
+  try { code = pixPayload({ key: pix.key, name: pix.name, city: pix.city, amountCents: pix.amountCents, txid: `ORC${quote.id}` }); } catch { return null; }
+  return <section className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 print:hidden" aria-labelledby="pix-title">
+    <h2 id="pix-title" className="text-lg font-bold">Pagar com Pix</h2>
+    <p className="mb-4 mt-1 text-sm text-neutral-600">Escaneie o QR Code no app do seu banco ou copie o código. Depois, envie o comprovante para a {quote.company?.tradeName || "MS AUTO DETAILS"}.</p>
+    <PixCode code={code} amountCents={pix.amountCents} receiver={pix.name} />
+  </section>;
 }
