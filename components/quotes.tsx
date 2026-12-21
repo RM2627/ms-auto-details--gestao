@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { CalendarCheck2, CalendarPlus, Car, Check, ClipboardCheck, FileText, MessageCircle, Pencil, Plus, Search, Send, ThumbsDown, UserRound, Wrench } from "lucide-react";
+import { Calculator, CalendarCheck2, CalendarPlus, Car, Check, ClipboardCheck, FileText, MessageCircle, Pencil, Plus, Search, Send, ThumbsDown, UserRound, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -116,11 +116,11 @@ export function RefuseForm({ detail, onDone }: { detail: QuoteDetail; onDone: ()
 }
 
 /* ----------------------------- editor ----------------------------- */
-export function QuoteEditor({ quoteId, presetClientId, onSaved }: { quoteId?: number; presetClientId?: number; onSaved: (id: number, next: "send" | "approve" | "none") => void }) {
+export function QuoteEditor({ quoteId, presetClientId, presetDraft, approvedFlow = false, onSaved }: { quoteId?: number; presetClientId?: number; presetDraft?: QuoteDraft; approvedFlow?: boolean; onSaved: (id: number, next: "send" | "approve" | "none") => void }) {
   const { clients, services, settings } = useGestao();
   const existing = useLoad(() => quoteId ? read<QuoteDetail>("quote", { id: quoteId }) : Promise.resolve(null), [quoteId]);
   const [clientId, setClientId] = useState<number | null>(presetClientId ?? null), [vehicleId, setVehicleId] = useState<number | null>(null);
-  const [draft, setDraft] = useState<QuoteDraft>(emptyQuoteDraft);
+  const [draft, setDraft] = useState<QuoteDraft>(() => presetDraft ?? emptyQuoteDraft());
   const [date, setDate] = useState(localToday()), [validUntil, setValidUntil] = useState(""), [terms, setTerms] = useState(""), [notes, setNotes] = useState("");
   const [ready, setReady] = useState(!quoteId), [busy, setBusy] = useState<"" | "send" | "approve" | "none">(""), [error, setError] = useState("");
   const [validTouched, setValidTouched] = useState(false);
@@ -158,8 +158,13 @@ export function QuoteEditor({ quoteId, presetClientId, onSaved }: { quoteId?: nu
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     <div className="sticky bottom-0 -mx-5 grid gap-2 border-t border-neutral-100 bg-white/95 px-5 py-3 backdrop-blur sm:grid-cols-2">
       {quoteId ? <Button className="min-h-11 sm:col-span-2" disabled={Boolean(busy)} onClick={() => void save("none")}>{busy ? "Salvando..." : "Salvar alterações"}</Button> : <>
+        {approvedFlow ? <>
+          <Button className="min-h-11 bg-emerald-600 text-white hover:bg-emerald-700" disabled={Boolean(busy)} onClick={() => void save("approve")}><ClipboardCheck />{busy === "approve" ? "Salvando..." : "Salvar e registrar aprovação"}</Button>
+          <Button variant="outline" className="min-h-11" disabled={Boolean(busy)} onClick={() => void save("send")}><Send />{busy === "send" ? "Salvando..." : "Salvar e enviar ao cliente"}</Button>
+        </> : <>
         <Button className="min-h-11 bg-primary text-white hover:bg-[#b8000d]" disabled={Boolean(busy)} onClick={() => void save("send")}><Send />{busy === "send" ? "Salvando..." : "Salvar e enviar ao cliente"}</Button>
         <Button variant="outline" className="min-h-11 border-emerald-300 text-emerald-800 hover:bg-emerald-50" disabled={Boolean(busy)} onClick={() => void save("approve")}><ClipboardCheck />{busy === "approve" ? "Salvando..." : "Salvar — cliente já aprovou"}</Button>
+        </>}
       </>}
     </div>
   </div>;
@@ -219,8 +224,9 @@ export function QuotesView() {
   const { data } = useOperations();
   const { clients, params, navigate } = useGestao();
   const [filter, setFilter] = useState<Filter>("todos"), [query, setQuery] = useState("");
-  const [open, setOpen] = useState<{ id: number; panel: QuotePanel } | null>(params.open ? { id: Number(params.open), panel: "view" } : null), [creating, setCreating] = useState(Boolean(params.new));
-  useOnChange(params, (p) => { if (p.new) setCreating(true); if (p.open) setOpen({ id: Number(p.open), panel: "view" }); });
+  const [open, setOpen] = useState<{ id: number; panel: QuotePanel } | null>(params.open ? { id: Number(params.open), panel: params.panel === "share" || params.panel === "approve" ? params.panel : "view" } : null), [creating, setCreating] = useState(Boolean(params.new));
+  const panelParam = (v: unknown): QuotePanel => v === "share" || v === "approve" ? v : "view";
+  useOnChange(params, (p) => { if (p.new) setCreating(true); if (p.open) setOpen({ id: Number(p.open), panel: panelParam(p.panel) }); });
   const vehicles = useMemo(() => new Map(clients.flatMap((c) => c.vehicles.map((v) => [v.id, v] as const))), [clients]);
   const rows = data.quotes.filter((q) => {
     const scheduled = Boolean(q.appointmentId);
@@ -233,7 +239,7 @@ export function QuotesView() {
   });
   const count = (f: Filter) => data.quotes.filter((q) => f === "pendente" ? q.status === "pendente" : f === "sem_agenda" ? q.status === "aprovado" && !q.appointmentId : f === "agendado" ? q.status === "aprovado" && Boolean(q.appointmentId) : f === "recusado" ? q.status === "recusado" : true).length;
   return <div className="space-y-5">
-    <PageHeader eyebrow="Comercial" title="Orçamentos" description="Envie para o cliente aprovar pelo link ou registre a aprovação aqui mesmo, já com data e horário." actions={<Button className="min-h-11 bg-primary text-white hover:bg-[#b8000d]" onClick={() => setCreating(true)}><Plus />Novo orçamento</Button>} />
+    <PageHeader eyebrow="Comercial" title="Orçamentos" description="Envie para o cliente aprovar pelo link ou registre a aprovação aqui mesmo, já com data e horário." actions={<><Button variant="outline" className="min-h-11" onClick={() => navigate("calculator")}><Calculator />Calculadora</Button><Button className="min-h-11 bg-primary text-white hover:bg-[#b8000d]" onClick={() => setCreating(true)}><Plus />Novo orçamento</Button></>} />
     <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
       <div className="-mx-4 overflow-x-auto px-4 lg:mx-0 lg:px-0"><Segmented label="Filtrar orçamentos" value={filter} onChange={setFilter} options={[{ value: "todos", label: `Todos ${count("todos")}` }, { value: "pendente", label: `Aguardando ${count("pendente")}` }, { value: "sem_agenda", label: `Aprovados sem horário ${count("sem_agenda")}` }, { value: "agendado", label: `Agendados ${count("agendado")}` }, { value: "recusado", label: `Recusados ${count("recusado")}` }]} /></div>
       <div className="relative lg:w-72"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" /><Input value={query} onChange={(e) => setQuery(e.target.value)} className="bg-white pl-9" placeholder="Cliente, serviço, placa ou nº" aria-label="Buscar orçamento" /></div>

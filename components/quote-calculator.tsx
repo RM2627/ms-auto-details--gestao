@@ -5,10 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { ServicePicker } from "@/components/service-picker";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { addCatalogService, calculateQuoteDraft, MAX_QUOTE_ITEMS, parseMoneyInput, type QuoteCalculation, type QuoteDraft, type QuoteItemDraft } from "@/lib/quote-calculator";
-import { groupServices, type Service } from "@/lib/service-catalog";
+import type { Service } from "@/lib/service-catalog";
 import type { Quote } from "@/lib/types";
 
 function brl(cents: number) {
@@ -52,22 +53,20 @@ export function QuoteCalculator({ draft, onChange, services, catalogLoading = fa
     onChange({ ...draft, items: [...draft.items, { id: Math.max(-1, ...draft.items.map((row) => row.id)) + 1, description, quantity: "1", unitPrice }] });
   }
 
-  function selectSuggestion(value: string) {
-    const service = services.find((item) => item.id === Number(value));
-    if (service && service.priceCents !== null) onChange(addCatalogService(draft, service));
+  function addService(service: Service) {
+    if (service.priceCents === null) return;
+    const existing = draft.items.find((item) => item.catalogServiceId === service.id);
+    if (existing && /^\d+$/.test(existing.quantity) && Number(existing.quantity) < 1000) { updateItem(existing.id, { quantity: String(Number(existing.quantity) + 1) }); return; }
+    onChange(addCatalogService(draft, service));
   }
 
   return <fieldset disabled={disabled} className="min-w-0 space-y-4 [&_[data-slot=native-select-wrapper]]:w-full">
     <legend className="mb-2 flex items-center gap-2 font-semibold text-neutral-900"><Calculator className="size-4 text-red-700" />Calculadora de orçamento</legend>
-    <p className="text-sm leading-6 text-neutral-500">Selecione os serviços com preço fixo e informe a quantidade. Acrescente deslocamento, adicionais ou desconto quando necessário.</p>
+    <p className="text-sm leading-6 text-neutral-500">Escolha os serviços do catálogo e ajuste a quantidade. Acrescente deslocamento, adicionais ou desconto quando necessário.</p>
     <div className="space-y-2">
-      <Label htmlFor="quote-suggestion">Adicionar um serviço</Label>
-      <NativeSelect id="quote-suggestion" value="" onChange={(event) => selectSuggestion(event.target.value)} disabled={catalogLoading || Boolean(catalogError) || (draft.items.length >= MAX_QUOTE_ITEMS && !draft.items.some((item) => !item.description && !item.unitPrice))}>
-        <NativeSelectOption value="">{catalogLoading ? "Carregando serviços..." : "Escolha um serviço cadastrado"}</NativeSelectOption>
-        {groupServices(services.filter((service) => service.active !== false)).map((category) => <NativeSelectOptGroup key={category.name} label={category.name}>{category.services.map((service) => <NativeSelectOption key={service.id} value={service.id} disabled={service.priceCents === null}>{service.name} · {service.priceCents === null ? "Preço a definir" : brl(service.priceCents)}</NativeSelectOption>)}</NativeSelectOptGroup>)}
-      </NativeSelect>
+      <ServicePicker services={services} loading={catalogLoading} disabled={Boolean(catalogError) || (draft.items.length >= MAX_QUOTE_ITEMS && !draft.items.some((item) => !item.description && !item.unitPrice))} onAdd={addService} addedCount={(id) => draft.items.filter((item) => item.catalogServiceId === id).reduce((sum, item) => sum + (/^\d+$/.test(item.quantity) ? Number(item.quantity) : 1), 0)} />
       {catalogError && <p role="alert" className="text-sm text-red-700">{catalogError}</p>}
-      <p className="text-sm leading-6 text-neutral-500">O preço do catálogo entra como sugestão e pode ser ajustado neste orçamento. Serviços sem preço definido não aparecem para seleção. Para algo fora do catálogo, use um item avulso — ele não é cadastrado no catálogo.</p>
+      <p className="text-xs leading-5 text-neutral-500">O preço do catálogo entra como sugestão e pode ser ajustado. Tocar de novo no mesmo serviço aumenta a quantidade. Para algo fora do catálogo, use um item avulso.</p>
     </div>
 
     <div className="space-y-3">{draft.items.map((item, index) => {
