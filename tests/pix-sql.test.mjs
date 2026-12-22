@@ -38,3 +38,25 @@ test("Pix: configuração só para administrador e Pix no link do orçamento apr
   await call("ms_mutate", ["update_incomes", JSON.stringify({ id: income, status: "recebido", data: { date: "2026-12-21", paymentMethod: "pix" } })], ["text", "jsonb"]);
   assert.equal((await pub()).pix, null, "depois de recebido, o link não mostra mais o Pix");
 });
+
+test("Pix no link do orçamento desde o envio, com o valor total; some se recusado ou vencido", async () => {
+  const { db, admin, as, call, ops } = await createDatabase();
+  const pix = (action, data = {}) => call("ms_pix", [action, JSON.stringify(data)], ["text", "jsonb"]);
+  const read = (action, data) => call("ms_read", [action, JSON.stringify(data)], ["text", "jsonb"]);
+  await as("authenticated", admin);
+  await pix("save", { keyType: "telefone", pixKey: "+5587999998888", receiverName: "MS AUTO DETAILS", city: "Lagoa Grande", showOnLink: true });
+  const clientId = (await ops("client_save", { data: { name: "Cliente Pix" } })).id;
+  const make = async (price) => { const id = (await ops("quote_save", { data: { clientId, calculation: calc([{ description: "Lavagem", quantity: 2, unitPriceCents: price }]) } })).id; return { id, token: (await read("quote", { id })).quote.public_token }; };
+  const pub = async (token) => { await as("anon"); const r = await call("ms_public_quote", [token], ["uuid"]); await as("authenticated", admin); return r; };
+
+  const a = await make(6000);
+  assert.equal((await pub(a.token)).pix.amount_cents, 12000, "pendente já mostra o Pix com o total");
+  await call("ms_mutate", ["update_quotes", JSON.stringify({ id: a.id, status: "recusado" })], ["text", "jsonb"]);
+  assert.equal((await pub(a.token)).pix, null, "recusado: sem Pix");
+
+  const b = await make(5000);
+  await db.exec("reset role");
+  await db.query("update quotes set valid_until=current_date-1 where id=$1", [b.id]);
+  await as("authenticated", admin);
+  assert.equal((await pub(b.token)).pix, null, "vencido: sem Pix");
+});

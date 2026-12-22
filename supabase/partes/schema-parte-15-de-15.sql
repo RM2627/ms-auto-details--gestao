@@ -234,3 +234,21 @@ revoke all on function ms_size_price(integer,integer,numeric),ms_service_segment
 revoke all on function ms_sales(text,jsonb) from public,anon,authenticated;
 grant execute on function ms_sales(text,jsonb) to authenticated;
 commit;
+
+-- MS AUTO DETAILS — PIX NO ORÇAMENTO: o QR Code aparece no link desde o envio (valor total do orçamento),
+-- e não só depois da aprovação. Some quando o orçamento é recusado, vence ou já foi pago. Pode ser executado mais de uma vez.
+begin;
+create or replace function ms_public_quote(p_token uuid) returns jsonb language sql security definer set search_path=public,pg_temp as $$
+ select jsonb_build_object('id',q.id,'date',q.date,'valid_until',q.valid_until,'client',q.client,'service',q.service,'amount_cents',q.amount_cents,'calculation',q.calculation,'status',q.status,'responded_at',q.public_responded_at,'decision_source',q.decision_source,'decided_at',q.decided_at,'terms',q.terms,
+  'expired',(q.status='pendente' and q.valid_until is not null and q.valid_until<current_date),
+  'vehicle',(select jsonb_build_object('brand',v.brand,'model',v.model,'version',v.version,'year',v.year,'color',v.color) from vehicles v where v.id=q.vehicle_id),
+  'company',(select jsonb_build_object('trade_name',s.trade_name,'contact',s.phone,'instagram',s.instagram,'default_terms',s.quote_terms) from company_settings s where s.id=1),
+  'pix',(select jsonb_build_object('key',p.pix_key,'name',p.receiver_name,'city',p.city,
+          'amount_cents',coalesce((select i.amount_cents from incomes i where i.quote_id=q.id and i.status='pendente' order by i.id limit 1),q.amount_cents))
+         from pix_settings p
+         where p.id=1 and p.show_on_link and p.pix_key<>'' and p.receiver_name<>'' and p.city<>'' and q.amount_cents>0
+          and (q.status='aprovado' or (q.status='pendente' and (q.valid_until is null or q.valid_until>=current_date)))
+          and not exists(select 1 from incomes i where i.quote_id=q.id and i.status='recebido')))
+ from quotes q where q.public_token=p_token
+$$;
+commit;

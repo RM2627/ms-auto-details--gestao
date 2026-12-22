@@ -9,6 +9,8 @@ import { serviceImageSrc } from "@/lib/service-art";
 import { EstimateNotice, MonthSummaryContent, ServiceStatementContent, taxCall, type MonthData, type ServiceStatementData } from "@/components/balance";
 import { asSegment, groupBySegment, segmentLabels, brl, catalogCall, dateBR, dateTimeBR, decisionLabel, errorMessage, hhmm, paymentLabels, plateLabel, read, vehicleName, workOrderLabel, type CatalogData, type ClientRow, type InspectionDetail, type QuoteDetail, type Settings, type Vehicle, type WorkOrderDetail } from "@/lib/gestao";
 import { quoteLink, sitePath } from "@/lib/site-path";
+import { pixCall, useQrCode, type PixSettings } from "@/components/pix";
+import { pixPayload } from "@/lib/pix";
 
 export type DocType = "orcamento" | "os" | "vistoria" | "comprovante" | "catalogo" | "extrato" | "balanco";
 const titles: Record<DocType, string> = { orcamento: "Orçamento", os: "Ordem de serviço", vistoria: "Relatório de vistoria", comprovante: "Comprovante de conclusão", catalogo: "Catálogo de serviços", extrato: "Extrato do serviço", balanco: "Balanço mensal" };
@@ -55,6 +57,25 @@ function ItemsTable({ items }: { items: Item[] }) {
 }
 
 /* ------------------------------ orçamento ------------------------------ */
+/** Pix do orçamento no PDF: QR Code e "copia e cola" com o valor total. Só aparece com o Pix configurado e ativado para o cliente. */
+function QuotePix({ quoteId, amountCents }: { quoteId: number; amountCents: number }) {
+  const [pix, setPix] = useState<PixSettings | null>(null);
+  useEffect(() => { pixCall<PixSettings>("get").then(setPix, () => setPix(null)); }, []);
+  let code = "";
+  if (pix?.showOnLink && pix.pixKey && pix.receiverName && pix.city && amountCents > 0) {
+    try { code = pixPayload({ key: pix.pixKey, name: pix.receiverName, city: pix.city, amountCents, txid: `ORC${quoteId}` }); } catch { code = ""; }
+  }
+  const qr = useQrCode(code);
+  if (!code) return null;
+  return <section className="doc-avoid flex items-center gap-5 rounded-xl border border-neutral-300 p-4">
+    {qr ? <img src={qr} alt="QR Code do Pix" className="size-36 shrink-0" /> : <div className="size-36 shrink-0" />}
+    <div className="min-w-0 space-y-1.5"><p className="text-[11px] font-semibold uppercase tracking-[.2em] text-neutral-500">Pagar com Pix</p>
+      <p className="text-2xl font-black tabular-nums">{brl(amountCents)}</p>
+      <p className="text-[12px] text-neutral-600">Recebedor: {pix!.receiverName}. Abra o app do banco, escolha Pix → Ler QR Code, ou use o código abaixo.</p>
+      <p className="break-all font-mono text-[9px] leading-snug text-neutral-500">{code}</p></div>
+  </section>;
+}
+
 function QuoteDoc({ d }: { d: QuoteDetail }) {
   const q = d.quote, c = q.calculation, terms = q.terms || d.settings.quoteTerms;
   const items: Item[] = c?.items ?? [{ description: q.service, quantity: 1, unitPriceCents: q.amountCents }];
@@ -69,6 +90,7 @@ function QuoteDoc({ d }: { d: QuoteDetail }) {
         {c.discountCents > 0 && <div className="flex justify-between text-emerald-700"><dt>Desconto{c.discount.type === "percent" ? ` (${(c.discount.value / 100).toLocaleString("pt-BR")}%)` : ""}</dt><dd className="tabular-nums">− {brl(c.discountCents)}</dd></div>}</>}
       <div className="mt-2 flex items-center justify-between rounded-lg bg-neutral-950 px-4 py-3 text-white"><dt className="text-[11px] font-semibold uppercase tracking-wider">Total</dt><dd className="text-2xl font-bold tabular-nums">{brl(q.amountCents)}</dd></div>
     </dl></section>
+    {q.status !== "recusado" && !(q.status === "pendente" && q.validUntil && q.validUntil < new Date().toISOString().slice(0, 10)) && <QuotePix quoteId={q.id} amountCents={q.amountCents} />}
     {terms && <section className="doc-avoid"><H>Condições</H><p className="whitespace-pre-wrap text-neutral-700">{terms}</p></section>}
     <section className="doc-avoid rounded-lg border-2 border-dashed border-neutral-300 p-4">
       {q.status === "pendente" ? <><p className="font-semibold">Para aprovar ou recusar</p><p className="text-neutral-600">Responda pelo link enviado pela {d.settings.tradeName} ou diretamente com nossa equipe.</p>{link && <p className="mt-1 break-all font-mono text-[11px] text-neutral-500">{link}</p>}</>
