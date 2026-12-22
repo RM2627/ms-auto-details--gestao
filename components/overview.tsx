@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { ErrorBox, Loading, PageHeader, Panel, Pill, Stat, useLoad, workOrderTone } from "@/components/kit";
 import { useGestao } from "@/components/gestao-context";
 import { InvoicesReminder } from "@/components/invoices";
+import { ReturnsReminder } from "@/components/sales";
 import { brl, dateBR, hhmm, localToday, read, workOrderLabel, workOrderSteps, type Overview, type Report } from "@/lib/gestao";
 
 const chartConfig = { recebido: { label: "Recebido", color: "#171717" }, despesas: { label: "Despesas", color: "#d9000f" } } satisfies ChartConfig;
@@ -33,6 +34,7 @@ export function OverviewView() {
     <PageHeader eyebrow={new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })} title={`${hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite"}${settings?.tradeName ? `, ${settings.tradeName}` : ""}`} description="O que precisa da sua atenção agora." actions={<Input aria-label="Mês dos indicadores" type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-full bg-white sm:w-44" />} />
 
     <InvoicesReminder />
+    <ReturnsReminder />
 
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {[{ icon: FileText, label: "Novo orçamento", go: () => navigate("quotes", { new: 1 }) }, { icon: ScanSearch, label: "Nova vistoria", go: () => navigate("inspections", { new: 1 }) }, { icon: UserPlus, label: "Novo cliente", go: () => navigate("clients") }, { icon: CalendarClock, label: "Ver agenda", go: () => navigate("agenda") }].map(({ icon: Icon, label, go }) => <button key={label} type="button" onClick={go} className="flex min-h-14 items-center gap-3 rounded-2xl bg-neutral-950 px-4 text-left text-sm font-semibold text-white transition hover:bg-neutral-800"><Icon className="size-5 text-red-400" />{label}</button>)}

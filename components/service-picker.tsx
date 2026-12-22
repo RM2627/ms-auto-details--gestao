@@ -3,20 +3,27 @@
 /* Seletor de serviços do catálogo para orçamentos: busca, filtro por área, agrupamento por categoria,
    foto, descrição e preço. Permite adicionar vários serviços sem fechar. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Plus, Search, Sparkles, X } from "lucide-react";
+import { Check, Package, Plus, Search, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/kit";
 import { catalogCall, segmentLabels, type CatalogSegment, type ServiceCategory } from "@/lib/gestao";
 import { serviceImageSrc } from "@/lib/service-art";
 import { groupServices, type Service } from "@/lib/service-catalog";
+import { packageIncludes, type ServicePackage } from "@/lib/sales";
 
 const brl = (cents: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
 const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-export function ServicePicker({ services, onAdd, addedCount, disabled = false, loading = false }: {
+export function ServicePicker({ services, onAdd, addedCount, disabled = false, loading = false, priceOf = (s) => s.priceCents, packages = [], packagePrice, onAddPackage, packageCount }: {
   services: Service[];
   onAdd: (service: Service) => void;
+  /** Preço no porte escolhido (SUV e caminhonete podem custar mais). */
+  priceOf?: (service: Service) => number | null;
+  packages?: ServicePackage[];
+  packagePrice?: (pkg: ServicePackage) => number | null;
+  onAddPackage?: (pkg: ServicePackage) => void;
+  packageCount?: (packageId: number) => number;
   /** Quantas vezes cada serviço já está no orçamento (por id). */
   addedCount: (serviceId: number) => number;
   disabled?: boolean;
@@ -42,8 +49,12 @@ export function ServicePicker({ services, onAdd, addedCount, disabled = false, l
     const order = categories?.length ? [...categories].sort((a, b) => a.position - b.position).map((c) => c.name) : undefined;
     return groupServices(rows, order);
   }, [active, query, segment, segmentOf, categories]);
-  const total = groups.reduce((n, g) => n + g.services.length, 0);
-  const addedTotal = active.reduce((n, s) => n + addedCount(s.id), 0);
+  const shownPackages = useMemo(() => {
+    const q = normalize(query.trim());
+    return packages.filter((p) => (segment === "todos" || (segment === "automotiva") === p.automotive) && (!q || normalize(`${p.name} ${p.description} ${packageIncludes(p)} pacote`).includes(q)));
+  }, [packages, query, segment]);
+  const total = groups.reduce((n, g) => n + g.services.length, 0) + shownPackages.length;
+  const addedTotal = active.reduce((n, s) => n + addedCount(s.id), 0) + packages.reduce((n, p) => n + (packageCount?.(p.id) ?? 0), 0);
 
   return <>
     <button type="button" disabled={disabled || loading} onClick={() => setOpen(true)}
@@ -65,17 +76,33 @@ export function ServicePicker({ services, onAdd, addedCount, disabled = false, l
       </div>
       <div className="space-y-5 pt-4">
         {total === 0 && <div className="py-10 text-center text-sm text-neutral-500"><Sparkles className="mx-auto mb-2 size-6 text-neutral-300" />{query ? `Nenhum serviço encontrado para “${query}”.` : "Nenhum serviço ativo no catálogo."}<p className="mt-1 text-xs">Para algo fora do catálogo, feche e use “Adicionar item avulso”.</p></div>}
+        {shownPackages.length > 0 && <section>
+          <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-red-700"><Package className="size-3.5" />Pacotes<span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal">{shownPackages.length}</span></h3>
+          <ul className="grid gap-2 sm:grid-cols-2">{shownPackages.map((p) => {
+            const count = packageCount?.(p.id) ?? 0, price = packagePrice?.(p) ?? p.priceCents, justAdded = flash === -p.id;
+            return <li key={p.id}><button type="button" disabled={price === null} onClick={() => { onAddPackage?.(p); setFlash(-p.id); }}
+              className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition active:scale-[.99] disabled:opacity-55 ${justAdded ? "border-emerald-400 bg-emerald-50" : count ? "border-red-200 bg-red-50/40" : "border-red-100 bg-gradient-to-br from-red-50/70 to-white hover:border-red-200 hover:shadow-sm"}`}>
+              <span className="grid h-14 w-[4.75rem] shrink-0 place-items-center rounded-lg bg-neutral-950 text-white"><Package className="size-6" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium leading-snug text-neutral-900">{p.name}</span>
+                <span className="mt-0.5 block line-clamp-2 text-xs text-neutral-500">{packageIncludes(p)}</span>
+                {price !== null && <span className="mt-1 block text-sm font-semibold text-neutral-950">{brl(price)}</span>}
+              </span>
+              <span className={`grid size-9 shrink-0 place-items-center rounded-full text-sm font-bold transition ${justAdded ? "bg-emerald-600 text-white" : count ? "bg-primary text-white" : "bg-neutral-100 text-neutral-500"}`} aria-hidden="true">{justAdded ? <Check className="size-4" /> : count ? `${count}×` : <Plus className="size-4" />}</span>
+            </button></li>;
+          })}</ul>
+        </section>}
         {groups.map((g) => <section key={g.name}>
           <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-neutral-500">{g.name}<span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal">{g.services.length}</span></h3>
           <ul className="grid gap-2 sm:grid-cols-2">{g.services.map((s) => {
-            const count = addedCount(s.id), priced = s.priceCents !== null, justAdded = flash === s.id;
+            const count = addedCount(s.id), price = priceOf(s), priced = price !== null, justAdded = flash === s.id;
             return <li key={s.id}><button type="button" disabled={!priced} onClick={() => { onAdd(s); setFlash(s.id); }}
               className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition active:scale-[.99] disabled:cursor-not-allowed disabled:opacity-55 ${justAdded ? "border-emerald-400 bg-emerald-50" : count ? "border-red-200 bg-red-50/40 hover:border-red-300" : "border-neutral-200 bg-white hover:border-neutral-300 hover:shadow-sm"}`}>
               <img src={serviceImageSrc(s, s.category, segmentOf.get(s.category))} alt="" loading="lazy" className="h-14 w-[4.75rem] shrink-0 rounded-lg object-cover" />
               <span className="min-w-0 flex-1">
                 <span className="block font-medium leading-snug text-neutral-900">{s.name}</span>
                 {s.description && <span className="mt-0.5 block line-clamp-1 text-xs text-neutral-500">{s.description}</span>}
-                <span className={`mt-1 block text-sm ${priced ? "font-semibold text-neutral-950" : "text-amber-700"}`}>{priced ? brl(s.priceCents!) : "Preço a definir no catálogo"}</span>
+                <span className={`mt-1 block text-sm ${priced ? "font-semibold text-neutral-950" : "text-amber-700"}`}>{priced ? brl(price!) : "Preço a definir no catálogo"}</span>
               </span>
               <span className={`grid size-9 shrink-0 place-items-center rounded-full text-sm font-bold transition ${justAdded ? "bg-emerald-600 text-white" : count ? "bg-primary text-white" : "bg-neutral-100 text-neutral-500"}`} aria-hidden="true">{justAdded ? <Check className="size-4" /> : count ? `${count}×` : <Plus className="size-4" />}</span>
             </button></li>;
@@ -83,7 +110,7 @@ export function ServicePicker({ services, onAdd, addedCount, disabled = false, l
         </section>)}
       </div>
       <div className="sticky bottom-[-1rem] -mx-5 -mb-4 mt-5 border-t border-neutral-100 bg-white/95 px-5 py-3 backdrop-blur">
-        <Button type="button" className="min-h-11 w-full bg-primary text-white hover:bg-[#b8000d]" onClick={() => { setOpen(false); setQuery(""); }}><Check />{addedTotal ? `Concluir · ${addedTotal} ${addedTotal === 1 ? "serviço" : "serviços"} no orçamento` : "Concluir"}</Button>
+        <Button type="button" className="min-h-11 w-full bg-primary text-white hover:bg-[#b8000d]" onClick={() => { setOpen(false); setQuery(""); }}><Check />{addedTotal ? `Concluir · ${addedTotal} ${addedTotal === 1 ? "item" : "itens"} no orçamento` : "Concluir"}</Button>
       </div>
     </Modal>
   </>;

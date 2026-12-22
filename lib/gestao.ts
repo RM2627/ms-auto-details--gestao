@@ -150,10 +150,12 @@ export type CatalogSegment = "automotiva" | "estofados";
 export const segmentLabels: Record<CatalogSegment, string> = { automotiva: "Estética automotiva", estofados: "Higienização de estofados" };
 export const asSegment = (v: unknown): CatalogSegment | null => v === "automotiva" || v === "estofados" ? v : null;
 export type ServiceCategory = { id: number; name: string; position: number; services: number; segment: CatalogSegment };
-export type CatalogService = { name: string; description: string; imagePath: string; priceCents: number | null };
+export type CatalogService = { name: string; description: string; imagePath: string; priceCents: number | null; priceSuvCents?: number | null; pricePickupCents?: number | null };
+export type CatalogPackage = { id: number; name: string; description: string; priceCents: number | null; priceSuvCents: number | null; pricePickupCents: number | null; separateCents: number | null; automotive: boolean; items: { name: string; quantity: number }[] };
 export type CatalogData = {
   company: { tradeName: string; contact: string; instagram: string; address: string; email: string } | null;
   showPrices: boolean; segment?: CatalogSegment | null; categories: { name: string; segment: CatalogSegment; services: CatalogService[] }[];
+  packages?: CatalogPackage[];
   catalogPublic?: boolean; catalogShowPrices?: boolean;
 };
 export async function catalogCall<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {

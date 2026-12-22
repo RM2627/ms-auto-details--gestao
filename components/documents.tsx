@@ -61,7 +61,7 @@ function QuoteDoc({ d }: { d: QuoteDetail }) {
   const link = typeof window !== "undefined" ? quoteLink(q.publicToken, window.location.origin) : "";
   return <Sheet settings={d.settings} type="orcamento" number={pad(q.id)} meta={<><p>Emitido em {dateBR(q.date)}</p>{q.validUntil && <p className="font-semibold text-white">Válido até {dateBR(q.validUntil)}</p>}</>}>
     <Parties client={d.client} vehicle={d.vehicle} name={q.client} phone={q.phone} />
-    <section><H>Serviços propostos</H><ItemsTable items={items} /></section>
+    <section><H>Serviços propostos{c?.vehicleSize ? ` · valores para ${sizeName(c.vehicleSize)}` : ""}</H><ItemsTable items={items} /></section>
     <section className="doc-avoid flex justify-end"><dl className="w-72 space-y-1.5">
       {c && <><div className="flex justify-between"><dt className="text-neutral-500">Subtotal dos serviços</dt><dd className="tabular-nums">{brl(c.subtotalCents)}</dd></div>
         {c.travelCents > 0 && <div className="flex justify-between"><dt className="text-neutral-500">Deslocamento</dt><dd className="tabular-nums">{brl(c.travelCents)}</dd></div>}
@@ -107,7 +107,7 @@ function WorkOrderDoc({ d, receipt }: { d: WorkOrderDetail; receipt: boolean }) 
     <Parties client={d.client} vehicle={d.vehicle} name={a.client} phone={a.phone} />
     <div className="grid grid-cols-5 gap-2">{steps.map(([label, value]) => <Box key={label} label={label}><p className="font-semibold">{value ? (value.includes("T") ? dateTimeBR(value) : value) : "—"}</p></Box>)}</div>
     <div className="grid grid-cols-2 gap-3"><Box label="Responsável"><p className="font-semibold">{w.responsible || "—"}</p></Box><Box label="Local">{a.location || "—"}</Box></div>
-    <section><H>Serviços contratados</H><ItemsTable items={items} /><p className="mt-2 text-right">Total: <strong className="tabular-nums">{brl(a.amountCents)}</strong>{d.income && <span className="text-neutral-500"> · {d.income.status === "recebido" ? "pago" : d.income.status === "pendente" ? "a receber" : "cancelado"}</span>}</p></section>
+    <section><H>Serviços contratados{d.quote?.calculation?.vehicleSize ? ` · ${sizeName(d.quote.calculation.vehicleSize)}` : ""}</H><ItemsTable items={items} /><p className="mt-2 text-right">Total: <strong className="tabular-nums">{brl(a.amountCents)}</strong>{d.income && <span className="text-neutral-500"> · {d.income.status === "recebido" ? "pago" : d.income.status === "pendente" ? "a receber" : "cancelado"}</span>}</p></section>
     <section className="doc-avoid"><H>Checklist de execução</H><ul className="grid grid-cols-2 gap-x-6 gap-y-1">{w.checklist.map((c, i) => <li key={i} className="flex items-start gap-2"><span className={`mt-0.5 inline-grid size-3.5 shrink-0 place-items-center border border-neutral-500 text-[10px] leading-none ${c.done ? "bg-neutral-950 text-white" : ""}`}>{c.done ? "✓" : ""}</span>{c.label}</li>)}</ul></section>
     {d.inspection && <section><H>Vistoria de entrada · {dateTimeBR(d.inspection.inspectedAt)}</H><InspectionSummary inspection={d.inspection} /></section>}
     {(w.conditionNotes || notes.length > 0) && <section className="doc-avoid"><H>Observações e ocorrências</H>{w.conditionNotes && <p className="whitespace-pre-wrap">{w.conditionNotes}</p>}<ul className="mt-1 space-y-1">{notes.map((e) => <li key={e.id}><span className="text-neutral-500">{dateTimeBR(e.at)}</span> — {String((e.details as { texto?: string }).texto ?? "")}</li>)}</ul></section>}
@@ -126,13 +126,36 @@ function InspectionDoc({ d }: { d: InspectionDetail }) {
   </Sheet>;
 }
 
+const sizeName = (size: string) => size === "suv" ? "SUV" : size === "caminhonete" ? "caminhonete" : "hatch / sedã";
+
+/** Preços de SUV e caminhonete, quando diferentes do normal. */
+function SizePrices({ s, className = "", stacked = false }: { s: { priceCents: number | null; priceSuvCents?: number | null; pricePickupCents?: number | null }; className?: string; stacked?: boolean }) {
+  if (s.priceSuvCents == null || s.pricePickupCents == null || (s.priceSuvCents === s.priceCents && s.pricePickupCents === s.priceCents)) return null;
+  return <p className={`text-[11px] font-normal text-neutral-500 tabular-nums ${className}`}>SUV {brl(s.priceSuvCents)}{stacked ? <br /> : " · "}Caminhonete {brl(s.pricePickupCents)}</p>;
+}
+
+function CatalogPackages({ packages, showPrices }: { packages: NonNullable<CatalogData["packages"]>; showPrices: boolean }) {
+  if (!packages.length) return null;
+  return <section><H>Pacotes</H><div className="grid gap-3 sm:grid-cols-2 print:grid-cols-2">{packages.map((p) => <div key={p.id} className="doc-avoid rounded-xl border-2 border-neutral-900 p-3">
+    <p className="font-bold">{p.name}</p>
+    <p className="mt-0.5 text-[12px] text-neutral-700">Inclui: {p.items.map((i) => i.quantity > 1 ? `${i.quantity}× ${i.name}` : i.name).join(" + ")}</p>
+    {p.description && <p className="mt-0.5 text-[12px] text-neutral-500">{p.description}</p>}
+    {showPrices && p.priceCents != null && <div className="mt-2 flex flex-wrap items-end justify-between gap-x-3">
+      <p className="text-lg font-black tabular-nums">{brl(p.priceCents)}</p>
+      {p.separateCents != null && p.separateCents > p.priceCents && <p className="text-[11px] text-neutral-500">separado <s className="tabular-nums">{brl(p.separateCents)}</s> · economia de <strong className="text-neutral-900">{brl(p.separateCents - p.priceCents)}</strong></p>}
+    </div>}
+    {showPrices && p.automotive && <SizePrices s={p} />}
+  </div>)}</div></section>;
+}
+
 /* ------------------------------- catálogo ------------------------------- */
 function CatalogDoc({ d, settings }: { d: CatalogData; settings: Settings }) {
   const area = asSegment(d.segment), photos = true;
   return <Sheet settings={settings} type="catalogo" number="" tail={<p className="text-[12px] text-neutral-600">{d.showPrices ? "Valores por unidade de serviço." : "Solicite um orçamento para receber os valores."}</p>} meta={<>{area && <p className="font-semibold">{segmentLabels[area]}</p>}<p>Atualizado em {dateBR(new Date().toISOString().slice(0, 10))}</p></>}>
     {d.categories.length === 0 && <p className="text-neutral-500">Nenhum serviço disponível com preço definido.</p>}
+    <CatalogPackages packages={d.packages ?? []} showPrices={d.showPrices} />
     {groupBySegment(d.categories).map((g) => <div key={g.segment}>{!area && <h2 className="doc-avoid mb-1 mt-6 border-b-2 border-neutral-900 pb-1 text-[15px] font-black uppercase tracking-wide first:mt-0">{segmentLabels[g.segment]}</h2>}
-    {g.categories.map((c) => <section key={c.name}><H>{c.name}</H><table className="w-full border-collapse"><tbody>{c.services.map((s) => <tr key={s.name} className="doc-avoid border-b border-neutral-200 align-top">{photos && <td className="w-20 py-2.5 pr-3 sm:w-28 print:w-28"><img src={serviceImageSrc(s, c.name, g.segment)} alt="" className="h-14 w-16 rounded-lg object-cover sm:h-[4.5rem] sm:w-24 print:h-[4.5rem] print:w-24" /></td>}<td className="py-2.5 sm:pr-4 print:pr-4"><p className="font-semibold">{s.name}</p>{d.showPrices && s.priceCents != null && <p className="font-bold tabular-nums sm:hidden print:hidden">{brl(s.priceCents)}</p>}{s.description && <p className="mt-0.5 text-[12px] text-neutral-600">{s.description}</p>}</td>{d.showPrices && <td className="hidden w-32 py-2.5 text-right text-base font-bold tabular-nums sm:table-cell print:table-cell">{s.priceCents != null ? brl(s.priceCents) : ""}</td>}</tr>)}</tbody></table></section>)}</div>)}
+    {g.categories.map((c) => <section key={c.name}><H>{c.name}</H><table className="w-full border-collapse"><tbody>{c.services.map((s) => <tr key={s.name} className="doc-avoid border-b border-neutral-200 align-top">{photos && <td className="w-20 py-2.5 pr-3 sm:w-28 print:w-28"><img src={serviceImageSrc(s, c.name, g.segment)} alt="" className="h-14 w-16 rounded-lg object-cover sm:h-[4.5rem] sm:w-24 print:h-[4.5rem] print:w-24" /></td>}<td className="py-2.5 sm:pr-4 print:pr-4"><p className="font-semibold">{s.name}</p>{d.showPrices && s.priceCents != null && <div className="sm:hidden print:hidden"><p className="font-bold tabular-nums">{brl(s.priceCents)}</p><SizePrices s={s} /></div>}{s.description && <p className="mt-0.5 text-[12px] text-neutral-600">{s.description}</p>}</td>{d.showPrices && <td className="hidden w-36 py-2.5 text-right text-base font-bold tabular-nums sm:table-cell print:table-cell">{s.priceCents != null ? brl(s.priceCents) : ""}<SizePrices s={s} stacked className="mt-0.5 leading-4" /></td>}</tr>)}</tbody></table></section>)}</div>)}
   </Sheet>;
 }
 

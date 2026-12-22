@@ -40,7 +40,7 @@ if (fresh) {
 let queue = Promise.resolve();
 const serial = (fn) => (queue = queue.then(fn, fn));
 const ARG_TYPES = { p_action: "text", p_data: "jsonb", p_month: "text", p_token: "uuid", p_decision: "text", p_area: "text" };
-const ALLOWED = new Set(["ms_is_admin", "ms_services", "ms_dashboard", "ms_query", "ms_mutate", "ms_public_quote", "ms_respond_quote", "ms_read", "ms_ops", "ms_catalog", "ms_public_catalog", "ms_invoices", "ms_pix", "ms_tax"]);
+const ALLOWED = new Set(["ms_is_admin", "ms_services", "ms_dashboard", "ms_query", "ms_mutate", "ms_public_quote", "ms_respond_quote", "ms_read", "ms_ops", "ms_catalog", "ms_public_catalog", "ms_invoices", "ms_pix", "ms_tax", "ms_sales"]);
 const tokens = new Map();
 
 function send(res, status, body, type = "application/json") {

@@ -7,6 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ServicePicker } from "@/components/service-picker";
+import { usePricing, VehicleSizePicker } from "@/components/sales";
+import { addPackageToDraft, isAutomotive, packagePriceFor, repriceDraft, servicePriceFor, type ServicePackage } from "@/lib/sales";
 import { TaxCover } from "@/components/balance";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { addCatalogService, calculateQuoteDraft, MAX_QUOTE_ITEMS, parseMoneyInput, type QuoteCalculation, type QuoteDraft, type QuoteItemDraft } from "@/lib/quote-calculator";
@@ -38,6 +40,10 @@ export function QuoteCalculator({ draft, onChange, services, catalogLoading = fa
   catalogError?: string;
   disabled?: boolean;
 }) {
+  const pricing = usePricing().data;
+  const size = draft.vehicleSize ?? "carro";
+  const priceOf = (service: Service) => servicePriceFor(service, size, pricing ?? null);
+  const hasAutomotive = Boolean(pricing && services.some((s) => s.active !== false && isAutomotive(s, pricing.segments)));
   let calculation: QuoteCalculation | null = null;
   let calculationError = "";
   try { calculation = calculateQuoteDraft(draft, true); }
@@ -55,19 +61,30 @@ export function QuoteCalculator({ draft, onChange, services, catalogLoading = fa
   }
 
   function addService(service: Service) {
-    if (service.priceCents === null) return;
+    const price = priceOf(service);
+    if (price === null) return;
     const existing = draft.items.find((item) => item.catalogServiceId === service.id);
     if (existing && /^\d+$/.test(existing.quantity) && Number(existing.quantity) < 1000) { updateItem(existing.id, { quantity: String(Number(existing.quantity) + 1) }); return; }
-    onChange(addCatalogService(draft, service));
+    onChange(addCatalogService(draft, { ...service, priceCents: price }));
+  }
+
+  function addPackageToDraftPrice(pkg: ServicePackage) {
+    return pricing ? packagePriceFor(pkg, size, pricing.settings) : null;
+  }
+
+  function addPackage(pkg: ServicePackage) {
+    if (!pricing) return;
+    onChange(addPackageToDraft(draft, pkg, size, pricing.settings));
   }
 
   return <fieldset disabled={disabled} className="min-w-0 space-y-4 [&_[data-slot=native-select-wrapper]]:w-full">
     <legend className="mb-2 flex items-center gap-2 font-semibold text-neutral-900"><Calculator className="size-4 text-red-700" />Calculadora de orçamento</legend>
     <p className="text-sm leading-6 text-neutral-500">Escolha os serviços do catálogo e ajuste a quantidade. Acrescente deslocamento, adicionais ou desconto quando necessário.</p>
+    {hasAutomotive && pricing && <VehicleSizePicker value={size} settings={pricing.settings} onChange={(next) => onChange(repriceDraft(draft, next, services, pricing))} />}
     <div className="space-y-2">
-      <ServicePicker services={services} loading={catalogLoading} disabled={Boolean(catalogError) || (draft.items.length >= MAX_QUOTE_ITEMS && !draft.items.some((item) => !item.description && !item.unitPrice))} onAdd={addService} addedCount={(id) => draft.items.filter((item) => item.catalogServiceId === id).reduce((sum, item) => sum + (/^\d+$/.test(item.quantity) ? Number(item.quantity) : 1), 0)} />
+      <ServicePicker services={services} priceOf={priceOf} packages={(pricing?.packages ?? []).filter((p) => p.active && p.items.length > 0)} packagePrice={(pkg) => pricing ? addPackageToDraftPrice(pkg) : null} onAddPackage={addPackage} packageCount={(id) => draft.items.filter((item) => item.packageId === id).reduce((sum, item) => sum + (/^\d+$/.test(item.quantity) ? Number(item.quantity) : 1), 0)} loading={catalogLoading} disabled={Boolean(catalogError) || (draft.items.length >= MAX_QUOTE_ITEMS && !draft.items.some((item) => !item.description && !item.unitPrice))} onAdd={addService} addedCount={(id) => draft.items.filter((item) => item.catalogServiceId === id).reduce((sum, item) => sum + (/^\d+$/.test(item.quantity) ? Number(item.quantity) : 1), 0)} />
       {catalogError && <p role="alert" className="text-sm text-red-700">{catalogError}</p>}
-      <p className="text-xs leading-5 text-neutral-500">O preço do catálogo entra como sugestão e pode ser ajustado. Tocar de novo no mesmo serviço aumenta a quantidade. Para algo fora do catálogo, use um item avulso.</p>
+      <p className="text-xs leading-5 text-neutral-500">{size !== "carro" && hasAutomotive ? `Preços de ${size === "suv" ? "SUV" : "caminhonete"} nos serviços automotivos. ` : ""}O preço do catálogo entra como sugestão e pode ser ajustado. Tocar de novo no mesmo serviço aumenta a quantidade. Para algo fora do catálogo, use um item avulso.</p>
     </div>
 
     <div className="space-y-3">{draft.items.map((item, index) => {
@@ -78,8 +95,8 @@ export function QuoteCalculator({ draft, onChange, services, catalogLoading = fa
         }
       } catch { /* Keep an invalid input visible for correction without inventing a total. */ }
       return <div key={item.id} className="rounded-xl border border-neutral-200 bg-white p-3 sm:p-4">
-        <div className="mb-3 flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Item {index + 1}{item.catalogServiceId ? " · Do catálogo" : " · Avulso"}</p><Button type="button" variant="ghost" size="icon" aria-label={`Remover item ${index + 1}`} onClick={() => onChange({ ...draft, items: draft.items.length === 1 ? [{ id: item.id, description: "", quantity: "1", unitPrice: "" }] : draft.items.filter((row) => row.id !== item.id) })}><Trash2 className="size-4 text-neutral-500" /></Button></div>
-        <div className="space-y-2"><Label htmlFor={`quote-description-${item.id}`}>O que será feito?</Label><Input id={`quote-description-${item.id}`} required readOnly={Boolean(item.catalogServiceId)} maxLength={200} value={item.description} onChange={(event) => updateItem(item.id, { description: event.target.value })} placeholder="Ex.: Higienização de sofá de 3 lugares" /></div>
+        <div className="mb-3 flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Item {index + 1}{item.packageId ? " · Pacote" : item.catalogServiceId ? " · Do catálogo" : " · Avulso"}</p><Button type="button" variant="ghost" size="icon" aria-label={`Remover item ${index + 1}`} onClick={() => onChange({ ...draft, items: draft.items.length === 1 ? [{ id: item.id, description: "", quantity: "1", unitPrice: "" }] : draft.items.filter((row) => row.id !== item.id) })}><Trash2 className="size-4 text-neutral-500" /></Button></div>
+        <div className="space-y-2"><Label htmlFor={`quote-description-${item.id}`}>O que será feito?</Label><Input id={`quote-description-${item.id}`} required readOnly={Boolean(item.catalogServiceId || item.packageId)} maxLength={200} value={item.description} onChange={(event) => updateItem(item.id, { description: event.target.value })} placeholder="Ex.: Higienização de sofá de 3 lugares" /></div>
         <div className="mt-3 grid grid-cols-2 gap-3">
           <div className="space-y-2"><Label htmlFor={`quote-quantity-${item.id}`}>Quantidade</Label><Input id={`quote-quantity-${item.id}`} type="number" inputMode="numeric" min={1} max={1000} step={1} required value={item.quantity} onChange={(event) => updateItem(item.id, { quantity: event.target.value })} /></div>
           <div className="space-y-2"><Label htmlFor={`quote-price-${item.id}`}>Valor unitário (R$)</Label><Input id={`quote-price-${item.id}`} inputMode="decimal" required value={item.unitPrice} onChange={(event) => updateItem(item.id, { unitPrice: event.target.value })} placeholder="0,00" /></div>

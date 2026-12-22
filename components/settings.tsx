@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { AreaField, Form, Loading, PageHeader, Panel, TextField } from "@/components/kit";
 import { PixSettingsPanel } from "@/components/pix";
 import { TaxSettingsPanel } from "@/components/balance";
+import { SalesSettingsPanel } from "@/components/sales";
 import { useGestao } from "@/components/gestao-context";
 import { hhmm, ops, type Settings } from "@/lib/gestao";
 
@@ -43,5 +44,6 @@ export function SettingsView() {
     {settings ? <SettingsForm settings={settings} /> : <Loading />}
     {settings && <PixSettingsPanel />}
     {settings && <TaxSettingsPanel />}
+    {settings && <SalesSettingsPanel />}
   </div>;
 }
