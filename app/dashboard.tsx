@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- logotipo estático em site exportado */
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   CalendarDays, CalendarPlus, Check,
   Calculator, CircleDollarSign, ClipboardList, FileCheck2, FileText,
@@ -312,6 +312,26 @@ export function Dashboard() {
     if (typeof window !== "undefined") window.scrollTo({ top: 0 });
   }
   function bump() { setRevision((r) => r + 1); void loadData(); }
+
+  /* Botão voltar do celular: primeiro fecha a janela aberta, depois volta ao Início; só no Início sai do app.
+     Para isso, enquanto houver para onde voltar, fica uma entrada extra no histórico do navegador. */
+  const backState = useRef({ view, mobileMenu });
+  useEffect(() => { backState.current = { view, mobileMenu }; }, [view, mobileMenu]);
+  useEffect(() => {
+    const openDialog = () => document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]');
+    const needsGuard = () => backState.current.view !== "overview" || backState.current.mobileMenu || Boolean(openDialog());
+    const ensureGuard = () => { if (needsGuard() && !window.history.state?.msBack) window.history.pushState({ msBack: true }, "", window.location.href); };
+    const onBack = () => {
+      if (openDialog()) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); setTimeout(ensureGuard, 50); return; }
+      if (backState.current.mobileMenu) { setMobileMenu(false); setTimeout(ensureGuard, 50); return; }
+      if (backState.current.view !== "overview") { setView("overview"); setParams({}); window.scrollTo({ top: 0 }); }
+    };
+    window.addEventListener("popstate", onBack);
+    const observer = new MutationObserver(ensureGuard);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state"] });
+    return () => { window.removeEventListener("popstate", onBack); observer.disconnect(); };
+  }, []);
+  useEffect(() => { if ((view !== "overview" || mobileMenu) && !window.history.state?.msBack) window.history.pushState({ msBack: true }, "", window.location.href); }, [view, mobileMenu]);
 
   async function reloadServices() {
     setCatalogLoading(true); setCatalogError("");
