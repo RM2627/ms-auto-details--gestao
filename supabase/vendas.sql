@@ -250,3 +250,31 @@ create or replace function ms_public_quote(p_token uuid) returns jsonb language 
  from quotes q where q.public_token=p_token
 $$;
 commit;
+
+-- MS AUTO DETAILS — COMEÇAR AGORA: cliente na loja, orçamento aprovado e serviço começando na hora.
+-- Agenda para hoje, no horário atual, sem recusar por outro serviço no mesmo horário. Pode ser executado mais de uma vez.
+begin;
+create or replace function ms_schedule_quote(p_quote bigint,d jsonb) returns bigint language plpgsql security definer set search_path=public,pg_temp as $$
+declare q quotes;aid bigint;existing appointments;v_date date;v_time time;v_minutes integer;v_now boolean:=coalesce((d->>'startNow')::boolean,false);
+begin
+ select * into q from quotes where id=p_quote for update;
+ if not found then raise exception 'Orçamento não encontrado.';end if;
+ if q.status<>'aprovado' then raise exception 'Registre a aprovação antes de agendar.';end if;
+ begin v_date=(d->>'date')::date;v_time=(d->>'time')::time;v_minutes=coalesce(nullif(d->>'durationMinutes','')::integer,60);
+ exception when others then raise exception 'Informe data, horário e duração válidos.';end;
+ if v_date is null or v_time is null or v_minutes not between 15 and 1440 then raise exception 'Informe data, horário e duração (15 a 1.440 minutos).';end if;
+ select * into existing from appointments where quote_id=p_quote;
+ if found and existing.status='concluido' then raise exception 'Este atendimento já foi concluído.';end if;
+ -- "Começar agora": o cliente está na loja; vale só para hoje e não bloqueia por outro serviço no mesmo horário.
+ if v_now and v_date<>(now() at time zone 'America/Recife')::date then raise exception 'Começar agora só vale para hoje.';end if;
+ if not v_now and ms_slot_taken(v_date,v_time,v_minutes,existing.id) then raise exception 'Conflito de horário: já existe um serviço nesse intervalo.';end if;
+ insert into appointments(quote_id,client_id,vehicle_id,date,time,duration_minutes,client,phone,location,service,amount_cents,notes)
+ values(q.id,q.client_id,q.vehicle_id,v_date,v_time,v_minutes,q.client,q.phone,ms_text(d->>'location',300,'a localidade'),q.service,q.amount_cents,q.notes)
+ on conflict(quote_id) do update set date=excluded.date,time=excluded.time,duration_minutes=excluded.duration_minutes,location=excluded.location,vehicle_id=coalesce(excluded.vehicle_id,appointments.vehicle_id),status='agendado',confirmed_at=null
+ returning id into aid;
+ perform ms_ensure_receivable(p_quote);
+ update incomes set appointment_id=aid,date=case when status='recebido' then date else v_date end where quote_id=p_quote;
+ perform ms_log('appointment',aid::text,case when v_now then 'iniciado_agora' when existing.id is null then 'agendado' else 'reagendado' end,jsonb_build_object('orcamento',p_quote,'data',v_date,'hora',to_char(v_time,'HH24:MI'),'anterior',case when existing.id is null then null else to_char(existing.date,'YYYY-MM-DD')||' '||to_char(existing.time,'HH24:MI') end));
+ return aid;
+end$$;
+commit;

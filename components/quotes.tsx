@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
-import { Calculator, CalendarCheck2, CalendarPlus, Car, Check, ClipboardCheck, FileText, MessageCircle, Pencil, Plus, Search, Send, ThumbsDown, UserRound, Wrench } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Calculator, CalendarCheck2, CalendarPlus, Car, Check, ClipboardCheck, Clock, FileText, MessageCircle, Pencil, Play, Plus, Search, Send, ThumbsDown, UserRound, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -75,35 +75,97 @@ function WorkOrderOption({ open, setOpen, responsible, setResponsible }: { open:
 }
 
 /* ---------------------------- decisões ---------------------------- */
-export function ApproveForm({ detail, onDone }: { detail: QuoteDetail; onDone: () => Promise<void> | void }) {
+/** Hora atual (HH:MM), arredondada para baixo em 5 minutos. */
+function nowHHMM() { const d = new Date(); const m = Math.floor(d.getMinutes() / 5) * 5; return `${String(d.getHours()).padStart(2, "0")}:${String(m).padStart(2, "0")}`; }
+
+type StartMode = "agora" | "agendar" | "depois";
+
+function StartModePicker({ value, onChange, allowLater = true }: { value: StartMode; onChange: (m: StartMode) => void; allowLater?: boolean }) {
+  const options: { value: StartMode; title: string; text: string; icon: ReactNode }[] = [
+    { value: "agora", title: "Começar agora", text: "O cliente está aqui", icon: <Play className="size-5" /> },
+    { value: "agendar", title: "Agendar horário", text: "Escolher dia e hora", icon: <CalendarPlus className="size-5" /> },
+    ...(allowLater ? [{ value: "depois" as const, title: "Agendar depois", text: "Só registrar", icon: <Clock className="size-5" /> }] : []),
+  ];
+  return <div className={`grid gap-2 ${allowLater ? "grid-cols-3" : "grid-cols-2"}`} role="radiogroup" aria-label="Quando o serviço começa">
+    {options.map((o) => <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
+      className={`flex flex-col items-center gap-1 rounded-xl border px-2 py-3 text-center transition ${value === o.value ? (o.value === "agora" ? "border-emerald-600 bg-emerald-600 text-white" : "border-neutral-950 bg-neutral-950 text-white") : "border-neutral-200 bg-white text-neutral-800 hover:border-neutral-300"}`}>
+      {o.icon}<span className="text-sm font-semibold leading-tight">{o.title}</span><span className={`text-[11px] leading-tight ${value === o.value ? "text-white/80" : "text-neutral-500"}`}>{o.text}</span>
+    </button>)}
+  </div>;
+}
+
+/** Cliente na loja: agenda para agora, abre a OS e já coloca em execução. */
+async function startNow(quoteId: number, action: "quote_approve" | "quote_schedule", base: Record<string, unknown>, durationMinutes: string, responsible: string) {
+  const schedule = { date: localToday(), time: nowHHMM(), durationMinutes, location: "", startNow: true };
+  const data = action === "quote_approve" ? { ...base, schedule, openWorkOrder: true, responsible } : { ...schedule, openWorkOrder: true, responsible };
+  const result = await ops<{ appointmentId?: number; workOrderNumber?: number }>(action, { id: quoteId, data });
+  if (result.appointmentId) {
+    await ops("work_order_status", { id: result.appointmentId, data: { status: "recebido" } });
+    await ops("work_order_status", { id: result.appointmentId, data: { status: "em_execucao" } });
+  }
+  return result;
+}
+
+/* ---------------------------- decisões ---------------------------- */
+export function ApproveForm({ detail, onDone, onStarted }: { detail: QuoteDetail; onDone: () => Promise<void> | void; onStarted?: (appointmentId: number) => void }) {
   const { services, bump } = useGestao();
   const q = detail.quote;
-  const [note, setNote] = useState(""), [withSchedule, setWithSchedule] = useState(true);
+  const [note, setNote] = useState(""), [mode, setMode] = useState<StartMode>("agendar");
   const [schedule, setSchedule] = useState<ScheduleValue>({ date: localToday(), time: "", durationMinutes: defaultDuration(detail, services), location: detail.client?.address ?? "" });
   const [openWo, setOpenWo] = useState(true), [responsible, setResponsible] = useState("");
-  return <Form submitLabel={<><Check />{withSchedule ? "Registrar aprovação e agendar" : "Registrar aprovação"}</>} onSubmit={async () => {
+  const label = mode === "agora" ? <><Play />Aprovar e começar agora</> : mode === "agendar" ? <><Check />Registrar aprovação e agendar</> : <><Check />Registrar aprovação</>;
+  return <Form submitLabel={label} onSubmit={async () => {
+    if (mode === "agora") {
+      const result = await startNow(q.id, "quote_approve", { note }, schedule.durationMinutes, responsible);
+      toast.success(`Aprovado e em execução${result.workOrderNumber ? ` · OS nº ${result.workOrderNumber}` : ""}`);
+      bump(); await onDone();
+      if (result.appointmentId) onStarted?.(result.appointmentId);
+      return;
+    }
+    const withSchedule = mode === "agendar";
     const result = await ops<{ appointmentId?: number; workOrderNumber?: number }>("quote_approve", { id: q.id, data: { note, ...(withSchedule ? { schedule, openWorkOrder: openWo, responsible } : {}) } });
     toast.success(withSchedule ? `Aprovado e agendado${result.workOrderNumber ? ` · OS nº ${result.workOrderNumber}` : ""}` : "Aprovação registrada. Agende quando combinar o horário.");
     bump(); await onDone();
   }}>
     <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">A aprovação ficará registrada como <strong>feita no painel pela MS</strong>, com data, hora e o seu usuário — não como resposta do cliente pelo link.</div>
-    <AreaField label="Como o cliente confirmou? (opcional)" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: confirmou pelo WhatsApp às 14h" />
-    <label className="flex items-center gap-3 rounded-xl border border-neutral-200 p-3"><Checkbox checked={withSchedule} onCheckedChange={(c) => setWithSchedule(c === true)} /><span className="text-sm font-medium">Definir data e horário agora</span></label>
-    {withSchedule && <><ScheduleFields value={schedule} onChange={setSchedule} ignoreId={q.appointment?.id} /><WorkOrderOption open={openWo} setOpen={setOpenWo} responsible={responsible} setResponsible={setResponsible} /></>}
+    <AreaField label="Como o cliente confirmou? (opcional)" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: aprovou aqui na loja" />
+    <StartModePicker value={mode} onChange={setMode} />
+    {mode === "agora" && <StartNowFields duration={schedule.durationMinutes} setDuration={(v) => setSchedule({ ...schedule, durationMinutes: v })} responsible={responsible} setResponsible={setResponsible} />}
+    {mode === "agendar" && <><ScheduleFields value={schedule} onChange={setSchedule} ignoreId={q.appointment?.id} /><WorkOrderOption open={openWo} setOpen={setOpenWo} responsible={responsible} setResponsible={setResponsible} /></>}
   </Form>;
 }
 
-export function ScheduleQuoteForm({ detail, onDone }: { detail: QuoteDetail; onDone: () => Promise<void> | void }) {
+function StartNowFields({ duration, setDuration, responsible, setResponsible }: { duration: string; setDuration: (v: string) => void; responsible: string; setResponsible: (v: string) => void }) {
+  return <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+    <p className="text-sm text-emerald-900">Entra na agenda de hoje às <strong>{nowHHMM()}</strong>, a ordem de serviço é aberta e já fica <strong>em execução</strong>. Não precisa escolher horário.</p>
+    <div className="grid grid-cols-2 gap-3">
+      <TextField label="Tempo previsto (min)" inputMode="numeric" value={duration} onChange={(e) => setDuration(e.target.value)} />
+      <TextField label="Responsável (opcional)" maxLength={120} value={responsible} onChange={(e) => setResponsible(e.target.value)} />
+    </div>
+  </div>;
+}
+
+export function ScheduleQuoteForm({ detail, onDone, onStarted }: { detail: QuoteDetail; onDone: () => Promise<void> | void; onStarted?: (appointmentId: number) => void }) {
   const { services, bump } = useGestao();
   const q = detail.quote, current = q.appointment && q.appointment.status !== "cancelado" ? q.appointment : null;
   const [schedule, setSchedule] = useState<ScheduleValue>({ date: current?.date ?? localToday(), time: current ? hhmm(current.time) : "", durationMinutes: String(current?.durationMinutes ?? defaultDuration(detail, services)), location: current?.location ?? detail.client?.address ?? "" });
   const [openWo, setOpenWo] = useState(!q.workOrderNumber), [responsible, setResponsible] = useState("");
-  return <Form submitLabel={<><CalendarCheck2 />{current ? "Salvar novo horário" : "Confirmar agendamento"}</>} onSubmit={async () => {
+  const [mode, setMode] = useState<StartMode>("agendar");
+  return <Form submitLabel={mode === "agora" ? <><Play />Começar agora</> : <><CalendarCheck2 />{current ? "Salvar novo horário" : "Confirmar agendamento"}</>} onSubmit={async () => {
+    if (mode === "agora") {
+      const result = await startNow(q.id, "quote_schedule", {}, schedule.durationMinutes, responsible);
+      toast.success(`Serviço em execução${result.workOrderNumber ? ` · OS nº ${result.workOrderNumber}` : ""}`);
+      bump(); await onDone();
+      if (result.appointmentId) onStarted?.(result.appointmentId);
+      return;
+    }
     await ops("quote_schedule", { id: q.id, data: { ...schedule, openWorkOrder: !q.workOrderNumber && openWo, responsible } });
     toast.success(current ? "Atendimento reagendado." : "Atendimento agendado."); bump(); await onDone();
   }}>
-    <ScheduleFields value={schedule} onChange={setSchedule} ignoreId={current?.id} />
-    {!q.workOrderNumber && <WorkOrderOption open={openWo} setOpen={setOpenWo} responsible={responsible} setResponsible={setResponsible} />}
+    <StartModePicker value={mode} onChange={setMode} allowLater={false} />
+    {mode === "agora" ? <StartNowFields duration={schedule.durationMinutes} setDuration={(v) => setSchedule({ ...schedule, durationMinutes: v })} responsible={responsible} setResponsible={setResponsible} />
+      : <><ScheduleFields value={schedule} onChange={setSchedule} ignoreId={current?.id} />
+        {!q.workOrderNumber && <WorkOrderOption open={openWo} setOpen={setOpenWo} responsible={responsible} setResponsible={setResponsible} />}</>}
   </Form>;
 }
 
@@ -182,8 +244,9 @@ export function QuoteDetailView({ id, initial = "view", onClose }: { id: number;
   const q = data.quote, active = q.appointment && q.appointment.status !== "cancelado" ? q.appointment : null;
   const back = <Button variant="ghost" size="sm" onClick={() => setPanel("view")}>← Voltar ao orçamento</Button>;
   if (panel === "share") return <div className="space-y-3">{back}<QuoteShareContent quote={q as unknown as Quote} /></div>;
-  if (panel === "approve") return <div className="space-y-3">{back}<ApproveForm detail={data} onDone={async () => { await reload(); setPanel("view"); }} /></div>;
-  if (panel === "schedule") return <div className="space-y-3">{back}<ScheduleQuoteForm detail={data} onDone={async () => { await reload(); setPanel("view"); }} /></div>;
+  const openOs = (appointmentId: number) => { onClose(); navigate("workorders", { open: appointmentId }); };
+  if (panel === "approve") return <div className="space-y-3">{back}<ApproveForm detail={data} onDone={async () => { await reload(); setPanel("view"); }} onStarted={openOs} /></div>;
+  if (panel === "schedule") return <div className="space-y-3">{back}<ScheduleQuoteForm detail={data} onDone={async () => { await reload(); setPanel("view"); }} onStarted={openOs} /></div>;
   if (panel === "refuse") return <div className="space-y-3">{back}<RefuseForm detail={data} onDone={async () => { await reload(); setPanel("view"); }} /></div>;
   if (panel === "edit") return <div className="space-y-3">{back}<QuoteEditor quoteId={q.id} onSaved={async () => { bump(); await reload(); setPanel("view"); }} /></div>;
   const calc = q.calculation;
