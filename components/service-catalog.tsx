@@ -97,7 +97,8 @@ export function ServiceCatalog({ services, loading, error, onReload }: { service
   const [tab, setTab] = useState<"servicos" | "pacotes" | "clube" | "categorias" | "catalogo">("servicos");
   const pricing = usePricing().data;
   const cats = useLoad(() => catalogCall<ServiceCategory[]>("categories"), [revision, services.length, services.map((s) => s.category).join("|")]);
-  const categoryNames = (cats.data ?? []).map((c) => c.name);
+  // Automotivos primeiro (lavagens e extras do carro juntos), depois estofados, cada grupo na ordem das categorias.
+  const categoryNames = [...(cats.data ?? [])].sort((a, b) => (a.segment === "automotiva" ? 0 : 1) - (b.segment === "automotiva" ? 0 : 1) || a.position - b.position || a.name.localeCompare(b.name)).map((c) => c.name);
   const [editing, setEditing] = useState<Service | null | undefined>();
   const [removing, setRemoving] = useState<Service | null>(null);
   const [saving, setSaving] = useState(false);

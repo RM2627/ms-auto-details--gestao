@@ -46,7 +46,7 @@ export function ServicePicker({ services, onAdd, addedCount, disabled = false, l
   const groups = useMemo(() => {
     const q = normalize(query.trim());
     const rows = active.filter((s) => (segment === "todos" || segmentOf.get(s.category) === segment) && (!q || normalize(`${s.name} ${s.category} ${s.description ?? ""}`).includes(q)));
-    const order = categories?.length ? [...categories].sort((a, b) => a.position - b.position).map((c) => c.name) : undefined;
+    const order = categories?.length ? [...categories].sort((a, b) => (a.segment === "automotiva" ? 0 : 1) - (b.segment === "automotiva" ? 0 : 1) || a.position - b.position).map((c) => c.name) : undefined;
     return groupServices(rows, order);
   }, [active, query, segment, segmentOf, categories]);
   const shownPackages = useMemo(() => {
