@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelectOption } from "@/components/ui/native-select";
 import { ChoiceField, Empty, ErrorBox, Form, Loading, Modal, PageHeader, Pill, Segmented, quoteTone, useLoad, useOnChange, workOrderTone } from "@/components/kit";
 import { ClientForm, VehicleForm } from "@/components/pickers";
+import { ClientLoyaltyTab } from "@/components/loyalty";
 import { useGestao } from "@/components/gestao-context";
 import { useOperations } from "@/components/operations-shared";
 import { ConfirmAction, opsMutate } from "@/components/operations-shared";
@@ -62,7 +63,7 @@ function LegacyLink({ client }: { client: ClientRow }) {
 function ClientDetailView({ id, onDeleted }: { id: number; onDeleted: () => void }) {
   const { revision, bump, reloadClients, navigate } = useGestao();
   const { data, error, reload } = useLoad(() => read<ClientDetail>("client", { id }), [id, revision]);
-  const [tab, setTab] = useState<"historico" | "veiculos" | "dados">("historico");
+  const [tab, setTab] = useState<"historico" | "veiculos" | "clube" | "dados">("historico");
   const [vehicleForm, setVehicleForm] = useState<Vehicle | "new" | null>(null), [history, setHistory] = useState<number | null>(null);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
@@ -74,7 +75,8 @@ function ClientDetailView({ id, onDeleted }: { id: number; onDeleted: () => void
     <div className="flex flex-wrap items-center gap-2">{done >= 2 && <Pill tone="green"><Star className="size-3" />Cliente recorrente</Pill>}<span className="text-sm text-neutral-500">{c.phone || "Sem telefone"}{c.email ? ` · ${c.email}` : ""}</span>{c.phone && <Button asChild size="sm" variant="outline"><a href={whatsappLink("", c.phone)} target="_blank" rel="noopener noreferrer"><MessageCircle />WhatsApp</a></Button>}</div>
     <div className="grid grid-cols-3 gap-2 text-center text-sm"><div className="rounded-xl border p-2"><p className="font-bold">{done}</p><p className="text-xs text-neutral-500">serviços</p></div><div className="rounded-xl border p-2"><p className="font-bold">{brl(received)}</p><p className="text-xs text-neutral-500">pago</p></div><div className="rounded-xl border p-2"><p className="font-bold">{brl(open)}</p><p className="text-xs text-neutral-500">a receber</p></div></div>
     <div className="flex flex-wrap gap-2"><Button size="sm" className="bg-primary text-white hover:bg-[#b8000d]" onClick={() => navigate("quotes", { new: 1, client: c.id })}><FileText />Novo orçamento</Button><Button size="sm" variant="outline" onClick={() => navigate("inspections", { new: 1, client: c.id })}><ScanSearch />Nova vistoria</Button></div>
-    <Segmented label="Seções" value={tab} onChange={setTab} options={[{ value: "historico", label: "Histórico" }, { value: "veiculos", label: `Veículos ${data.vehicles.filter((v) => v.active).length}` }, { value: "dados", label: "Dados" }]} />
+    <Segmented label="Seções" value={tab} onChange={setTab} options={[{ value: "historico", label: "Histórico" }, { value: "veiculos", label: `Veículos ${data.vehicles.filter((v) => v.active).length}` }, { value: "clube", label: "Clube e indicação" }, { value: "dados", label: "Dados" }]} />
+    {tab === "clube" && <ClientLoyaltyTab clientId={id} />}
     {tab === "dados" && <><ClientForm client={c} onSaved={async () => { await reloadClients(); bump(); toast.success("Cliente atualizado."); }} /><p className="text-xs text-neutral-500">Editar o cadastro não altera nomes já impressos em orçamentos antigos.</p><LegacyLink client={c} /><div className="border-t pt-4"><ConfirmAction label="Excluir cliente" description="O cliente e os veículos dele serão apagados definitivamente. Só é possível excluir quem não tem orçamentos, atendimentos, pagamentos ou vistorias — se tiver, exclua esses registros antes." onConfirm={async () => { await ops("client_delete", { id: c.id }); await reloadClients(); bump(); toast.success("Cliente excluído."); onDeleted(); }} /></div></>}
     {tab === "veiculos" && <div className="space-y-2">
       {data.vehicles.map((v) => <div key={v.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${v.active ? "" : "opacity-60"}`}><Car className="size-5 text-neutral-400" /><div className="min-w-0 flex-1"><p className="font-medium">{vehicleName(v)}{!v.active && " (arquivado)"}</p><p className="text-sm text-neutral-500">{[plateLabel(v.plate), v.color].filter(Boolean).join(" · ") || "Sem placa"}</p></div><div className="flex gap-1"><Button size="sm" variant="outline" onClick={() => setHistory(v.id)}>Histórico</Button><Button size="sm" variant="ghost" aria-label="Editar veículo" onClick={() => setVehicleForm(v)}><Pencil /></Button><Button size="sm" variant="ghost" onClick={async () => { await ops("vehicle_archive", { id: v.id, active: !v.active }); await reloadClients(); bump(); }}>{v.active ? "Arquivar" : "Reativar"}</Button><ConfirmAction label="Excluir" description={`${vehicleName(v)} será apagado definitivamente. Só é possível excluir veículo sem orçamentos, atendimentos ou vistorias; nesse caso, use Arquivar.`} onConfirm={async () => { await ops("vehicle_delete", { id: v.id }); await reloadClients(); bump(); toast.success("Veículo excluído."); }} /></div></div>)}

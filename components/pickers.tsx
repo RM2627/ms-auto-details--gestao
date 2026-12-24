@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Form, TextField, AreaField } from "@/components/kit";
 import { useGestao } from "@/components/gestao-context";
 import { ops, plateLabel, vehicleName, type ClientRow, type Vehicle } from "@/lib/gestao";
+import { loyaltyCall } from "@/lib/loyalty";
 
 const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
@@ -23,8 +24,20 @@ export function ClientFields({ value, onChange }: { value: Record<string, string
 }
 
 export function ClientForm({ client, onSaved, submitLabel = "Salvar cliente" }: { client?: Partial<ClientRow>; onSaved: (id: number) => Promise<void> | void; submitLabel?: string }) {
+  const { clients } = useGestao();
   const [value, setValue] = useState<Record<string, string>>({ name: client?.name ?? "", phone: client?.phone ?? "", email: client?.email ?? "", address: client?.address ?? "", document: client?.document ?? "", notes: client?.notes ?? "" });
-  return <Form submitLabel={submitLabel} onSubmit={async () => { const { id } = await ops<{ id: number }>("client_save", { id: client?.id, data: value }); await onSaved(id); }}><ClientFields value={value} onChange={setValue} /></Form>;
+  // Só no cadastro novo; depois, a indicação fica na aba "Clube e indicação" do cliente.
+  const [referredBy, setReferredBy] = useState("");
+  return <Form submitLabel={submitLabel} onSubmit={async () => {
+    const { id } = await ops<{ id: number }>("client_save", { id: client?.id, data: value });
+    if (!client?.id && referredBy) await loyaltyCall("client_referral", { clientId: id, referredBy });
+    await onSaved(id);
+  }}><ClientFields value={value} onChange={setValue} />
+    {!client?.id && clients.length > 0 && <label className="block space-y-1"><span className="block text-sm font-medium">Indicado por (opcional)</span>
+      <select className="h-10 w-full rounded-md border border-input bg-white px-3 text-sm" value={referredBy} onChange={(e) => setReferredBy(e.target.value)}>
+        <option value="">Ninguém</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      <span className="block text-xs text-neutral-500">Quem indicou e o novo cliente ganham desconto de indicação.</span></label>}
+  </Form>;
 }
 
 export function VehicleForm({ clientId, vehicle, onSaved, onCancel }: { clientId: number; vehicle?: Vehicle; onSaved: (id: number) => Promise<void> | void; onCancel?: () => void }) {

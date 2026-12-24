@@ -9,6 +9,7 @@ import { ErrorBox, Loading, PageHeader, Panel, Pill, Stat, useLoad, workOrderTon
 import { useGestao } from "@/components/gestao-context";
 import { InvoicesReminder } from "@/components/invoices";
 import { ReturnsReminder } from "@/components/sales";
+import { ConfirmationsReminder } from "@/components/loyalty";
 import { brl, dateBR, hhmm, localToday, read, workOrderLabel, workOrderSteps, type Overview, type Report } from "@/lib/gestao";
 
 const chartConfig = { recebido: { label: "Recebido", color: "#171717" }, despesas: { label: "Despesas", color: "#d9000f" } } satisfies ChartConfig;
@@ -34,6 +35,7 @@ export function OverviewView() {
     <PageHeader eyebrow={new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })} title={`${hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite"}${settings?.tradeName ? `, ${settings.tradeName}` : ""}`} description="O que precisa da sua atenção agora." actions={<Input aria-label="Mês dos indicadores" type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-full bg-white sm:w-44" />} />
 
     <InvoicesReminder />
+    <ConfirmationsReminder />
     <ReturnsReminder />
 
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

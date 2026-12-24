@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 8 de 15. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 8 de 16. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 create or replace function ms_read(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
 declare rid bigint:=case when coalesce(p_data->>'id','') ~ '^[0-9]{1,18}$' then (p_data->>'id')::bigint else null end;d0 date;d1 date;today date;result jsonb;
 begin

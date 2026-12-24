@@ -5,6 +5,7 @@ import { AreaField, Form, Loading, PageHeader, Panel, TextField } from "@/compon
 import { PixSettingsPanel } from "@/components/pix";
 import { TaxSettingsPanel } from "@/components/balance";
 import { SalesSettingsPanel } from "@/components/sales";
+import { LoyaltySettingsPanel } from "@/components/loyalty";
 import { useGestao } from "@/components/gestao-context";
 import { hhmm, ops, type Settings } from "@/lib/gestao";
 
@@ -45,5 +46,6 @@ export function SettingsView() {
     {settings && <PixSettingsPanel />}
     {settings && <TaxSettingsPanel />}
     {settings && <SalesSettingsPanel />}
+    {settings && <LoyaltySettingsPanel />}
   </div>;
 }

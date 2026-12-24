@@ -19,6 +19,7 @@ import { groupServices, initialServiceCategories, serviceInput, type Service } f
 import { parseMoneyInput } from "@/lib/quote-calculator";
 import { apiFetch } from "@/lib/api-client";
 import { PackageManager, ServiceExtrasFields, usePricing } from "@/components/sales";
+import { ClubManager } from "@/components/loyalty";
 import { salesCall, servicePriceFor } from "@/lib/sales";
 
 function brl(cents: number) { return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100); }
@@ -93,7 +94,7 @@ export function ServiceForm({ service, categories, segmentOf = {}, onSaved, onCa
 
 export function ServiceCatalog({ services, loading, error, onReload }: { services: Service[]; loading: boolean; error: string; onReload: () => Promise<void> }) {
   const { revision, bump } = useGestao();
-  const [tab, setTab] = useState<"servicos" | "pacotes" | "categorias" | "catalogo">("servicos");
+  const [tab, setTab] = useState<"servicos" | "pacotes" | "clube" | "categorias" | "catalogo">("servicos");
   const pricing = usePricing().data;
   const cats = useLoad(() => catalogCall<ServiceCategory[]>("categories"), [revision, services.length, services.map((s) => s.category).join("|")]);
   const categoryNames = (cats.data ?? []).map((c) => c.name);
@@ -117,10 +118,11 @@ export function ServiceCatalog({ services, loading, error, onReload }: { service
 
   return <div className="space-y-6">
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><p className="mb-1 text-sm font-medium text-red-700">Controle da MS</p><h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Serviços</h1><p className="mt-1 text-sm leading-6 text-neutral-500">Catálogo usado nos orçamentos e nas OS: preço base, descrição para o cliente, tempo estimado e disponibilidade.</p></div><Button disabled={loading || Boolean(error)} onClick={() => { setNotice(""); setEditing(null); }}><Plus />Novo serviço</Button></div>
-    <Segmented label="Seções do catálogo" value={tab} onChange={setTab} options={[{ value: "servicos", label: `Serviços ${services.length}` }, { value: "pacotes", label: "Pacotes" }, { value: "categorias", label: `Categorias ${categoryNames.length}` }, { value: "catalogo", label: "Catálogo / PDF" }]} />
+    <Segmented label="Seções do catálogo" value={tab} onChange={setTab} options={[{ value: "servicos", label: `Serviços ${services.length}` }, { value: "pacotes", label: "Pacotes" }, { value: "clube", label: "Clube" }, { value: "categorias", label: `Categorias ${categoryNames.length}` }, { value: "catalogo", label: "Catálogo / PDF" }]} />
     {tab === "categorias" && <CategoryManager categories={cats.data ?? []} onChanged={async () => { await cats.reload(); await onReload(); bump(); }} />}
     {tab === "catalogo" && <CatalogSharePanel />}
     {tab === "pacotes" && <PackageManager services={services} />}
+    {tab === "clube" && <ClubManager />}
     {tab === "servicos" && <>
     {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</p>}
     {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"><span>{error}</span><Button variant="outline" onClick={() => void onReload()}>Tentar novamente</Button></div>

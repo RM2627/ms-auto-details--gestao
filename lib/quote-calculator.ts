@@ -16,6 +16,7 @@ const quoteInputSchema = z.object({
     details: z.string().trim().max(500, "Use até 500 caracteres na descrição do item.").optional(),
     serviceId: z.number().int().positive().optional(),
     packageId: z.number().int().positive().optional(),
+    clubMemberId: z.number().int().positive().optional(),
   })).min(1, "Adicione pelo menos um item.").max(MAX_QUOTE_ITEMS, "Use até 50 itens por orçamento."),
   travelCents: moneySchema.default(0),
   extraCents: moneySchema.default(0),
@@ -26,6 +27,8 @@ const quoteInputSchema = z.object({
   }).default({ type: "fixed", value: 0 }),
   // Porte do veículo usado nos preços (hatch e sedã ficam sem este campo).
   vehicleSize: z.enum(["suv", "caminhonete"]).optional(),
+  // Desconto de indicação usado neste orçamento (cada desconto vale uma vez).
+  referralKey: z.string().regex(/^(indicado|indicou):\d{1,18}$/).optional(),
 });
 
 export type QuoteItem = z.infer<typeof quoteInputSchema>["items"][number];
@@ -72,7 +75,7 @@ export function parseMoneyInput(value: string, optional = false): number {
   return cents;
 }
 
-export type QuoteItemDraft = { id: number; description: string; quantity: string; unitPrice: string; catalogServiceId?: number; packageId?: number; details?: string };
+export type QuoteItemDraft = { id: number; description: string; quantity: string; unitPrice: string; catalogServiceId?: number; packageId?: number; clubMemberId?: number; details?: string };
 export type QuoteDraft = {
   items: QuoteItemDraft[];
   travel: string;
@@ -80,16 +83,18 @@ export type QuoteDraft = {
   discountType: "fixed" | "percent";
   discountValue: string;
   vehicleSize?: "carro" | "suv" | "caminhonete";
+  referralKey?: string;
 };
 
 /** Reabre um orçamento salvo para edição sem perder descrições e vínculos com o catálogo. */
 export function draftFromCalculation(calculation: QuoteCalculation): QuoteDraft {
   const money = (cents: number) => cents ? (cents / 100).toFixed(2).replace(".", ",") : "";
   return {
-    items: calculation.items.map((item, id) => ({ id, description: item.description, quantity: String(item.quantity), unitPrice: money(item.unitPriceCents), catalogServiceId: item.serviceId, packageId: item.packageId, details: item.details })),
+    items: calculation.items.map((item, id) => ({ id, description: item.description, quantity: String(item.quantity), unitPrice: money(item.unitPriceCents), catalogServiceId: item.serviceId, packageId: item.packageId, clubMemberId: item.clubMemberId, details: item.details })),
     travel: money(calculation.travelCents), extra: money(calculation.extraCents), discountType: calculation.discount.type,
     discountValue: calculation.discount.type === "percent" ? (calculation.discount.value / 100).toFixed(2).replace(".", ",") : money(calculation.discount.value),
     vehicleSize: calculation.vehicleSize ?? "carro",
+    ...(calculation.referralKey ? { referralKey: calculation.referralKey } : {}),
   };
 }
 
@@ -114,11 +119,13 @@ export function calculateQuoteDraft(draft: QuoteDraft, preview = false): QuoteCa
       ...(item.details?.trim() ? { details: item.details.trim() } : {}),
       ...(item.catalogServiceId ? { serviceId: item.catalogServiceId } : {}),
       ...(item.packageId ? { packageId: item.packageId } : {}),
+      ...(item.clubMemberId ? { clubMemberId: item.clubMemberId } : {}),
     })),
     travelCents: parseMoneyInput(draft.travel, true),
     extraCents: parseMoneyInput(draft.extra, true),
     discount: { type: draft.discountType, value: parseMoneyInput(draft.discountValue, true) },
     ...(draft.vehicleSize && draft.vehicleSize !== "carro" ? { vehicleSize: draft.vehicleSize } : {}),
+    ...(draft.referralKey ? { referralKey: draft.referralKey } : {}),
   });
 }
 
