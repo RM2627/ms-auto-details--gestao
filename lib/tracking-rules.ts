@@ -6,10 +6,10 @@ export const trackingStageLabels: Record<TrackingStage, string> = { recebido: "V
 export type TrackingMessages = Record<TrackingStage, string>;
 export type LoyaltyCard = { enabled: boolean; goal: number; count: number; earned: number; used: number; available: number; progress: number; nextKey: string; reward: { serviceId: number; name: string; priceCents: number | null } | null };
 
-/** Etapa da mensagem para o status atual da OS ("aguardando_finalizacao" usa a de execução). */
+/** Etapa da mensagem para o status atual da OS. Em "aguardando_finalizacao" não há aviso: o de execução já foi mandado. */
 export function stageFor(status: string): TrackingStage | null {
   if (status === "recebido") return "recebido";
-  if (status === "em_execucao" || status === "aguardando_finalizacao") return "em_execucao";
+  if (status === "em_execucao") return "em_execucao";
   if (status === "concluido") return "concluido";
   if (status === "entregue") return "entregue";
   return null;

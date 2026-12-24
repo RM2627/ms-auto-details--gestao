@@ -7,7 +7,7 @@ test("mensagem do acompanhamento e etapas", () => {
     "Olá, Maria! Seu Onix está pronto! Valor: R$ 120,00. Link: https://x/acompanhar/?t=1");
   assert.equal(trackingMessage("Seu {veiculo} chegou.", { client: "A", vehicle: "", link: "", amountCents: 0 }), "Seu veículo chegou.");
   assert.equal(stageFor("aguardando"), null);
-  assert.equal(stageFor("aguardando_finalizacao"), "em_execucao");
+  assert.equal(stageFor("aguardando_finalizacao"), null);
   assert.equal(stageFor("concluido"), "concluido");
   assert.equal(publicStepIndex("aguardando_finalizacao"), 2);
   assert.equal(publicStepIndex("entregue"), 4);
