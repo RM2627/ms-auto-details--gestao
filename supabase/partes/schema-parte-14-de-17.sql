@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 14 de 16. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 14 de 17. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — EXTRATO DO SERVIÇO E BALANÇO MENSAL (com imposto ESTIMADO).
 -- Só lê o que já existe (OS, ganhos, despesas, custos e notas) e acrescenta a configuração da estimativa.

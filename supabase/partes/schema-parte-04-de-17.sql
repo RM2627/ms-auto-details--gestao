@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 4 de 16. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 4 de 17. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- ms_mutate foi dividida em duas partes (ms_mutate e ms_mutate_b) só para caber no SQL Editor; o comportamento é o mesmo.
 create or replace function ms_mutate_b(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$declare d jsonb:=coalesce(p_data->'data','{}'::jsonb);rid bigint:=case when coalesce(p_data->>'id','') ~ '^[0-9]+$' then (p_data->>'id')::bigint else null end;cid bigint;qid bigint;aid bigint;iid bigint;eid bigint;pid bigint;qty bigint;price integer;rec record;op uuid;begin perform ms_require_admin(); perform pg_advisory_xact_lock(9020101); select null::text name,''::text phone,''::text address into rec;

@@ -10,6 +10,7 @@ import { useGestao } from "@/components/gestao-context";
 import { JobContent } from "@/components/work-orders";
 import { IncomeWorkflowActions } from "@/components/service-workflow";
 import { ServiceStatementTab } from "@/components/balance";
+import { TrackingNotify } from "@/components/tracking";
 import { VehicleDiagram, damageLabel, regionLabel } from "@/components/vehicle-diagram";
 import { brl, dateBR, dateTimeBR, errorMessage, hhmm, ops, plateLabel, read, vehicleName, whatsappLink, workOrderLabel, workOrderSteps, type WorkOrderDetail, type WorkOrderRow, type WorkOrderStatus } from "@/lib/gestao";
 import { sitePath } from "@/lib/site-path";
@@ -38,8 +39,6 @@ function messageTemplates(detail: WorkOrderDetail) {
   const car = detail.vehicle ? vehicleName(detail.vehicle) : "";
   return [
     { id: "confirmar", label: "Confirmar horário", text: `Olá, ${first}! Aqui é da ${company}. Passando para confirmar seu atendimento${car ? ` do ${car}` : ""} em ${dateBR(a.date)} às ${hhmm(a.time)}${a.location ? ` (${a.location})` : ""}. Podemos confirmar?` },
-    { id: "recebido", label: "Veículo recebido", text: `Olá, ${first}! ${car ? `Seu ${car}` : "Seu veículo"} foi recebido aqui na ${company} e o serviço já vai começar. Avisaremos quando estiver pronto.` },
-    { id: "pronto", label: "Serviço pronto", text: `Olá, ${first}! O serviço${car ? ` do seu ${car}` : ""} foi concluído na ${company}. Já pode combinar a retirada com a gente.` },
   ];
 }
 
@@ -84,6 +83,7 @@ export function WorkOrderDetailView({ appointmentId }: { appointmentId: number }
     <div className="flex flex-wrap items-center gap-2"><Pill tone={workOrderTone(w.status)}>{workOrderLabel(w.status)}</Pill><span className="text-sm text-neutral-500">Aberta em {dateTimeBR(w.createdAt)}</span></div>
     {w.status !== "cancelado" && <ol className="grid grid-cols-6 gap-1" aria-label="Etapas da OS">{workOrderSteps.map((s, i) => <li key={s.id} className="min-w-0"><div className={`h-1.5 rounded-full ${i <= idx ? "bg-red-700" : "bg-neutral-200"}`} /><p className={`mt-1 truncate text-[11px] ${i === idx ? "font-semibold text-neutral-950" : "text-neutral-500"}`}>{s.short}</p></li>)}</ol>}
     {w.status !== "cancelado" && <NextStep detail={data} onDone={reload} />}
+    <TrackingNotify detail={data} />
     <Segmented label="Seções da OS" value={tab} onChange={setTab} options={[{ value: "resumo", label: "Resumo" }, { value: "execucao", label: "Checklist e fotos" }, { value: "extrato", label: "Extrato" }, { value: "historico", label: `Histórico ${data.events.length}` }]} />
     {tab === "extrato" && <ServiceStatementTab appointmentId={a.id} finished={finished} />}
     {tab === "resumo" && <div className="space-y-4">

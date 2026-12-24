@@ -22,7 +22,7 @@ export type InspectionDetail = { inspection: Inspection; client: ClientRow; vehi
 export type InspectionRow = { id: number; inspectedAt: string; client: string; clientId: number; vehicleId: number; vehicleLabel: string; vehiclePlate: string; appointmentId: number | null; marks: number; photos: number };
 export type WorkOrderRow = { number: number; appointmentId: number; status: WorkOrderStatus; responsible: string; date: string; time: string; client: string; clientId: number | null; service: string; amountCents: number; vehicleLabel: string | null; vehiclePlate: string | null; quoteId: number | null; inspectionId: number | null; appointmentStatus: string };
 export type WorkOrderDetail = {
-  workOrder: { appointmentId: number; number: number; status: WorkOrderStatus; responsible: string; itemDescription: string; conditionNotes: string; checklist: { label: string; done: boolean }[]; inspectionId: number | null; receivedAt: string | null; startedAt: string | null; finishedAt: string | null; deliveredAt: string | null; createdAt: string };
+  workOrder: { publicToken?: string; appointmentId: number; number: number; status: WorkOrderStatus; responsible: string; itemDescription: string; conditionNotes: string; checklist: { label: string; done: boolean }[]; inspectionId: number | null; receivedAt: string | null; startedAt: string | null; finishedAt: string | null; deliveredAt: string | null; createdAt: string };
   appointment: AppointmentRow; quote: QuoteFull | null; client: ClientRow | null; vehicle: Vehicle | null;
   income: { id: number; status: string; amountCents: number; paymentMethod: string; date: string } | null;
   inspection: (Inspection & { marks: InspectionMark[]; photos: PhotoRef[] }) | null;

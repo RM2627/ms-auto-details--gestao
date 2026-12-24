@@ -17,6 +17,7 @@ const quoteInputSchema = z.object({
     serviceId: z.number().int().positive().optional(),
     packageId: z.number().int().positive().optional(),
     clubMemberId: z.number().int().positive().optional(),
+    cardReward: z.string().regex(/^cartao:\d{1,18}:\d{1,6}$/).optional(),
   })).min(1, "Adicione pelo menos um item.").max(MAX_QUOTE_ITEMS, "Use até 50 itens por orçamento."),
   travelCents: moneySchema.default(0),
   extraCents: moneySchema.default(0),
@@ -75,7 +76,7 @@ export function parseMoneyInput(value: string, optional = false): number {
   return cents;
 }
 
-export type QuoteItemDraft = { id: number; description: string; quantity: string; unitPrice: string; catalogServiceId?: number; packageId?: number; clubMemberId?: number; details?: string };
+export type QuoteItemDraft = { id: number; description: string; quantity: string; unitPrice: string; catalogServiceId?: number; packageId?: number; clubMemberId?: number; cardReward?: string; details?: string };
 export type QuoteDraft = {
   items: QuoteItemDraft[];
   travel: string;
@@ -90,7 +91,7 @@ export type QuoteDraft = {
 export function draftFromCalculation(calculation: QuoteCalculation): QuoteDraft {
   const money = (cents: number) => cents ? (cents / 100).toFixed(2).replace(".", ",") : "";
   return {
-    items: calculation.items.map((item, id) => ({ id, description: item.description, quantity: String(item.quantity), unitPrice: money(item.unitPriceCents), catalogServiceId: item.serviceId, packageId: item.packageId, clubMemberId: item.clubMemberId, details: item.details })),
+    items: calculation.items.map((item, id) => ({ id, description: item.description, quantity: String(item.quantity), unitPrice: money(item.unitPriceCents), catalogServiceId: item.serviceId, packageId: item.packageId, clubMemberId: item.clubMemberId, cardReward: item.cardReward, details: item.details })),
     travel: money(calculation.travelCents), extra: money(calculation.extraCents), discountType: calculation.discount.type,
     discountValue: calculation.discount.type === "percent" ? (calculation.discount.value / 100).toFixed(2).replace(".", ",") : money(calculation.discount.value),
     vehicleSize: calculation.vehicleSize ?? "carro",
@@ -120,6 +121,7 @@ export function calculateQuoteDraft(draft: QuoteDraft, preview = false): QuoteCa
       ...(item.catalogServiceId ? { serviceId: item.catalogServiceId } : {}),
       ...(item.packageId ? { packageId: item.packageId } : {}),
       ...(item.clubMemberId ? { clubMemberId: item.clubMemberId } : {}),
+      ...(item.cardReward ? { cardReward: item.cardReward } : {}),
     })),
     travelCents: parseMoneyInput(draft.travel, true),
     extraCents: parseMoneyInput(draft.extra, true),

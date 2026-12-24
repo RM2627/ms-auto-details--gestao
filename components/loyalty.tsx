@@ -12,6 +12,7 @@ import { PixChargeButton } from "@/components/pix";
 import { ops } from "@/lib/gestao";
 import { parseMoneyInput, type QuoteDraft, type QuoteItemDraft } from "@/lib/quote-calculator";
 import { whatsappLink } from "@/lib/sales";
+import { trackingCall, type LoyaltyCard } from "@/lib/tracking";
 import {
   clubRemaining, confirmMessage, loyaltyCall, whenLabel,
   type ClientLoyalty, type ClubMember, type ClubPlan, type Confirmation, type LoyaltySettings,
@@ -191,6 +192,7 @@ export function ClientLoyaltyTab({ clientId }: { clientId: number }) {
           <Button disabled={!planId} onClick={async () => { try { await loyaltyCall("member_join", { clientId, planId }); setPlanId(""); toast.success("Cliente entrou no clube."); changed(); } catch (e) { fail(e); } }}><Crown />Entrar no clube</Button>
         </div>}
     </section>
+    <ClientCard clientId={clientId} />
     <section className="space-y-3 rounded-xl border border-neutral-200 p-3">
       <h3 className="flex items-center gap-2 font-semibold"><Gift className="size-4 text-red-700" />Indicação</h3>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
@@ -206,17 +208,38 @@ export function ClientLoyaltyTab({ clientId }: { clientId: number }) {
   </div>;
 }
 
+function ClientCard({ clientId }: { clientId: number }) {
+  const { revision } = useGestao();
+  const card = useLoad(() => trackingCall<LoyaltyCard>("card", { clientId }), [clientId, revision]).data;
+  if (!card?.enabled) return null;
+  return <section className="space-y-2 rounded-xl border border-neutral-200 p-3">
+    <h3 className="flex items-center gap-2 font-semibold"><Gift className="size-4 text-red-700" />Cartão fidelidade</h3>
+    <div className="flex flex-wrap gap-1.5" aria-label={`${card.progress} de ${card.goal}`}>{Array.from({ length: card.goal }, (_, i) => <span key={i} className={`grid size-7 place-items-center rounded-full border text-xs font-bold ${i < card.progress ? "border-red-700 bg-red-700 text-white" : "border-neutral-300 text-neutral-400"}`}>{i < card.progress ? <Check className="size-3.5" /> : i + 1}</span>)}</div>
+    <p>{card.progress} de {card.goal} serviços{card.reward ? ` para ganhar ${card.reward.name}` : ""}.</p>
+    {card.available > 0 && <p className="rounded-lg bg-emerald-50 p-2 font-medium text-emerald-900">Tem {card.available} {card.available === 1 ? "prêmio" : "prêmios"} para usar no próximo orçamento.</p>}
+  </section>;
+}
+
 /* ------------------------- orçamento: benefícios do cliente ------------------------- */
 const nextId = (items: QuoteItemDraft[]) => Math.max(-1, ...items.map((row) => row.id)) + 1;
 
 export function QuoteBenefits({ clientId, draft, onChange }: { clientId: number; draft: QuoteDraft; onChange: (draft: QuoteDraft) => void }) {
   const { revision } = useGestao();
   const { data } = useLoad(() => loyaltyCall<ClientLoyalty>("client", { clientId }), [clientId, revision]);
+  const card = useLoad(() => trackingCall<LoyaltyCard>("card", { clientId }), [clientId, revision]).data;
   if (!data) return null;
   const member = data.member;
   const applied = draft.referralKey;
   const rewards = data.rewards;
-  if (!member && rewards.length === 0 && !applied) return null;
+  const cardItem = draft.items.find((i) => i.cardReward);
+  const showCard = Boolean(card?.enabled && card.reward && (card.available > 0 || cardItem));
+  if (!member && rewards.length === 0 && !applied && !showCard) return null;
+  const applyCardReward = () => {
+    if (!card?.reward) return;
+    const empty = draft.items.find((i) => !i.description && !i.unitPrice);
+    const item: QuoteItemDraft = { id: empty?.id ?? nextId(draft.items), description: card.reward.name, quantity: "1", unitPrice: "0,00", catalogServiceId: card.reward.serviceId, cardReward: card.nextKey, details: `Prêmio do cartão fidelidade (a cada ${card.goal} serviços).` };
+    onChange({ ...draft, items: empty ? draft.items.map((i) => i.id === empty.id ? item : i) : [...draft.items, item] });
+  };
   const inDraft = (serviceId: number) => draft.items.filter((i) => i.clubMemberId && i.catalogServiceId === serviceId).reduce((s, i) => s + (Number(i.quantity) || 0), 0);
   const addFromClub = (serviceId: number, name: string) => {
     const existing = draft.items.find((i) => i.clubMemberId && i.catalogServiceId === serviceId);
@@ -237,7 +260,14 @@ export function QuoteBenefits({ clientId, draft, onChange }: { clientId: number;
       })}</ul>
       <p className="text-xs text-neutral-600">O serviço do clube entra no orçamento por R$ 0,00. A mensalidade é cobrada à parte.</p>
     </div>}
-    {(rewards.length > 0 || applied) && <div className={member ? "border-t border-amber-200 pt-3" : ""}>
+    {showCard && card?.reward && <div className={member ? "border-t border-amber-200 pt-3" : ""}>
+      <p className="flex items-center gap-2 font-semibold text-amber-900"><Gift className="size-4" />Cartão fidelidade</p>
+      {cardItem ? <div className="mt-1 flex items-center justify-between gap-2"><span className="text-emerald-800"><Check className="mr-1 inline size-4" />Prêmio no orçamento: {card.reward.name} grátis.</span>
+        <Button type="button" size="sm" variant="ghost" onClick={() => onChange({ ...draft, items: draft.items.filter((i) => i.id !== cardItem.id) })}>Tirar</Button></div>
+        : <div className="mt-1 flex items-center justify-between gap-2"><span>Completou {card.goal} serviços: ganhou <strong>{card.reward.name}</strong> grátis{card.available > 1 ? ` (${card.available} prêmios)` : ""}.</span>
+          <Button type="button" size="sm" onClick={applyCardReward}>Usar prêmio</Button></div>}
+    </div>}
+    {(rewards.length > 0 || applied) && <div className={member || showCard ? "border-t border-amber-200 pt-3" : ""}>
       <p className="flex items-center gap-2 font-semibold text-amber-900"><Gift className="size-4" />Desconto de indicação</p>
       {applied ? <div className="mt-1 flex items-center justify-between gap-2"><span className="text-emerald-800"><Check className="mr-1 inline size-4" />Aplicado neste orçamento.</span>
         <Button type="button" size="sm" variant="ghost" onClick={() => onChange({ ...draft, referralKey: undefined, discountType: "fixed", discountValue: "" })}>Tirar</Button></div>

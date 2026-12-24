@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 15 de 16. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 15 de 17. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — PREÇO POR PORTE, PACOTES E LEMBRETE DE RETORNO.
 -- Hatch e sedã usam o preço normal; SUV e caminhonete têm preço próprio (ou um acréscimo em %),
