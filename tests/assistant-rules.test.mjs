@@ -56,13 +56,29 @@ test("troca que já traz o adicional não cobra ele de novo", () => {
   assert.equal(a.options.length, 0, "na detalhada a troca seria igual ao adicional");
 });
 
+test("caso do teste: adicionais R$ 210 + pincel não viram 'mais em conta' na detalhada", () => {
+  const a = run([3], [1, 2, 4, 7]); // cera 20 + plásticos 70 + bancos 120 + pincel (sem adicional)
+  assert.equal(a.addonsCents, 21000);
+  const det = a.options.find((o) => o.upgrade.id === 2);
+  assert.equal(det.extraCents, 22000 - 7500 + 12000); // ainda leva os bancos
+  assert.equal(det.cheaper, false); assert.equal(det.solvesMore, true);
+  assert.equal(a.best, null);
+});
+
 test("pedido já incluso e pedido sem adicional (só a troca resolve)", () => {
   let a = run([4], [1, 2]);
   assert.deepEqual(a.statuses.map((s) => s.kind), ["incluso", "incluso"]);
   assert.equal(a.options.length, 0);
   a = run([3], [7]);
   assert.equal(a.statuses[0].kind, "sem_adicional");
-  assert.equal(a.options[0].upgrade.id, 2); assert.ok(a.best, "só a detalhada resolve: é a sugestão");
+  assert.equal(a.options[0].upgrade.id, 2); assert.ok(a.options[0].solvesMore); assert.equal(a.best, null, "resolve, mas não é mais barata");
   a = run([1], [8]);
   assert.equal(a.options[0].upgrade.id, 1, "limpar por dentro na externa: completa é a mais em conta");
+});
+
+test("frase não diz 'tudo isso' quando a troca não cobre tudo", () => {
+  const a = run([3], [1, 4, 7]);
+  const det = a.options.find((o) => o.upgrade.id === 2);
+  const msg = assistantMessage(a, "Lavagem completa", det, (id) => ({ 50: "Cera de manutenção", 6: "Higienização de bancos" })[id]);
+  assert.match(msg, /optar pela Lavagem detalhada, que já inclui cera \(brilho\) e detalhes com pincel \(lavar os bancos continua como adicional\)/);
 });

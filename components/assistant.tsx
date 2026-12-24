@@ -56,7 +56,8 @@ export function QuoteAssistant({ draft, onChange, services, priceOf }: { draft: 
     d = addServices(d, [...o.upgrade.serviceIds, ...o.stillAddons.map((a) => a.serviceId)]);
     onChange(d); setSelected([]); toast.success(`Trocado para ${o.upgrade.name.replace(/^a /, "")}.`);
   }
-  const message = assistantMessage(analysis, baseName, analysis.best ?? analysis.options[0] ?? null, name);
+  const suggested = analysis.best ?? analysis.options.find((o) => o.solvesMore) ?? analysis.options[0] ?? null;
+  const message = assistantMessage(analysis, baseName, suggested, name);
   const addons = analysis.statuses.filter((s) => s.kind === "adicional");
 
   return <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3 sm:p-4">
@@ -73,11 +74,11 @@ export function QuoteAssistant({ draft, onChange, services, priceOf }: { draft: 
         <span className="font-medium">{s.request.label}</span>
         {s.kind === "incluso" ? <span className="flex items-center gap-1 text-xs font-medium text-emerald-700"><Check className="size-3.5" />Já incluso</span>
           : s.kind === "adicional" ? <span className="text-xs text-neutral-600">{name(s.serviceId)} <b className="whitespace-nowrap text-neutral-900">+ {brl(s.priceCents)}</b></span>
-            : <span className="text-xs text-amber-800">Só com troca de serviço</span>}
+            : <span className="text-xs text-amber-800">Não tem como adicional{s.request.includedIn.length ? ` · vem na ${s.request.includedIn.map(name).filter(Boolean).join(" ou ")}` : ""}</span>}
       </li>)}</ul>}
 
       {addons.length > 0 && <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white p-3">
-        <p className="min-w-0 flex-1 text-sm">{addons.length > 1 ? "Como adicionais" : "Como adicional"}: <b className="whitespace-nowrap">+ {brl(analysis.addonsCents)}</b>{analysis.addonMissing.length > 0 && <span className="block text-xs text-amber-800">Não resolve: {analysis.addonMissing.map((r) => r.label.toLowerCase()).join(", ")}.</span>}</p>
+        <p className="min-w-0 flex-1 text-sm">{addons.length > 1 ? "Como adicionais" : "Como adicional"}: <b className="whitespace-nowrap">+ {brl(analysis.addonsCents)}</b>{analysis.addonMissing.length > 0 && <span className="block text-xs text-amber-800">Fica de fora: {analysis.addonMissing.map((r) => r.label.toLowerCase()).join(", ")}, que não existe como adicional.</span>}</p>
         <Button type="button" size="sm" onClick={addAddons}><Plus />Pôr no orçamento</Button>
       </div>}
 
@@ -90,6 +91,7 @@ export function QuoteAssistant({ draft, onChange, services, priceOf }: { draft: 
               {addons.length > 0 && o.extraCents < analysis.addonsCents && <span className="text-xs text-emerald-800"> ({brl(analysis.addonsCents - o.extraCents)} a menos que os adicionais)</span>}
 </p>
             {analysis.best?.upgrade.id === o.upgrade.id && <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white"><Sparkles className="size-3" />Mais em conta</span>}
+            {!o.cheaper && o.solvesMore && <span className="mt-1 block text-xs text-sky-800">Custa mais, mas inclui o que não existe como adicional: {analysis.addonMissing.filter((r) => !o.uncovered.includes(r)).map((r) => r.label.toLowerCase()).join(", ")}.</span>}
           </div>
           <Button type="button" size="sm" variant="outline" className="bg-white" onClick={() => applyUpgrade(o)}>Trocar</Button>
         </div>

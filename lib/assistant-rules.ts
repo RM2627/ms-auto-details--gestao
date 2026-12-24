@@ -22,7 +22,10 @@ export type UpgradeOption = {
   /** Pedidos resolvidos pela troca (ficam inclusos). */
   covers: AssistRequest[];
   removes: number[];
+  /** Sai mais barato que os adicionais e resolve pelo menos o mesmo. */
   cheaper: boolean;
+  /** Resolve pedidos que nenhum adicional resolve (ex.: detalhes com pincel). Não quer dizer que é mais barato. */
+  solvesMore: boolean;
 };
 
 export type Analysis = {
@@ -86,14 +89,15 @@ export function analyzeRequests(input: {
       }
       if (covers.length === 0) continue; // a troca não resolve nenhum pedido: não faz sentido oferecer
       const extraCents = adds.reduce((s, id) => s + priceOf(id)!, 0) - removes.reduce((s, id) => s + priceOf(id)!, 0) + stillAddons.reduce((s, a) => s + a.priceCents, 0);
-      options.push({ upgrade, extraCents, stillAddons, uncovered, covers, removes, cheaper: false });
+      options.push({ upgrade, extraCents, stillAddons, uncovered, covers, removes, cheaper: false, solvesMore: false });
     }
   }
   // Mostra a troca se ela resolve algo que o adicional não resolve, se sai mais barata ou se custa só um pouco mais.
   const visible = options.filter((o) => o.uncovered.length < addonMissing.length || o.extraCents <= addonsCents + UPGRADE_MARGIN_CENTS)
-    .map((o) => ({ ...o, cheaper: addonMissing.length === 0 ? o.extraCents < addonsCents : o.uncovered.length < addonMissing.length || o.extraCents < addonsCents }))
+    .map((o) => ({ ...o, cheaper: o.extraCents < addonsCents && o.uncovered.length <= addonMissing.length, solvesMore: o.uncovered.length < addonMissing.length }))
     .sort((a, b) => a.uncovered.length - b.uncovered.length || a.extraCents - b.extraCents);
-  const best = visible.find((o) => o.cheaper && o.uncovered.length <= addonMissing.length) ?? null;
+  // "Mais em conta" só quando é de fato mais barata; a mais barata entre elas.
+  const best = visible.filter((o) => o.cheaper).sort((a, b) => a.extraCents - b.extraCents)[0] ?? null;
   return { statuses, addonsCents, addonMissing, options: visible, best };
 }
 
@@ -111,7 +115,7 @@ export function assistantMessage(analysis: Analysis, baseName: string, option: U
   if (addons.length) parts.push(`Podemos fazer como adicional por ${brl(analysis.addonsCents)}${addons.length > 1 ? ` (${addons.map((a) => `${lower(serviceName(a.serviceId))} ${brl(a.priceCents)}`).join(", ")})` : ""}, pelo tempo, produto e mão de obra a mais.`);
   if (option) {
     const save = addons.length && option.extraCents < analysis.addonsCents ? `, ${brl(analysis.addonsCents - option.extraCents)} a menos que os adicionais` : "";
-    parts.push(`${addons.length ? "Ou o senhor pode" : "O senhor pode"} optar ${pela(option.upgrade.name)}, que já inclui tudo isso${option.extraCents > 0 ? `, por mais ${brl(option.extraCents)} no total${save}` : option.extraCents < 0 ? `, e o orçamento ainda fica ${brl(-option.extraCents)} mais barato` : ", pelo mesmo valor"}.`);
+    parts.push(`${addons.length ? "Ou o senhor pode" : "O senhor pode"} optar ${pela(option.upgrade.name)}, que já inclui ${option.covers.length === extras.length ? "tudo isso" : joinPt(option.covers.map((r) => lower(r.label)))}${option.stillAddons.length ? ` (${joinPt(option.stillAddons.map((a) => lower(a.request.label)))} continua como adicional)` : ""}${option.extraCents > 0 ? `, por mais ${brl(option.extraCents)} no total${save}` : option.extraCents < 0 ? `, e o orçamento ainda fica ${brl(-option.extraCents)} mais barato` : ", pelo mesmo valor"}.`);
   }
   return parts.join(" ").replace(/^./, (c) => c.toUpperCase());
 }
