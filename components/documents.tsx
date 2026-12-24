@@ -1,7 +1,9 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- fotos exibidas por endereço temporário ou público */
-import { useEffect, useState, type ReactNode } from "react";
-import { ArrowLeft, Printer } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, LoaderCircle, Printer, Share2 } from "lucide-react";
+import { canShareFiles, downloadFile, sheetsToPdf } from "@/lib/pdf-share";
+import { whatsappLink } from "@/lib/gestao";
 import { Brand } from "@/components/brand";
 import { PrivateImage } from "@/components/inspections";
 import { VehicleDiagram, damageLabel, regionLabel } from "@/components/vehicle-diagram";
@@ -192,6 +194,42 @@ function InternalDoc({ type, data, settings, month }: { type: "extrato" | "balan
   </Sheet>;
 }
 
+/* ------------------- enviar o PDF com a mensagem ------------------- */
+/** Prepara o PDF assim que o documento aparece e manda pelo Compartilhar do celular, já com a mensagem. */
+function SharePdf({ ready, type }: { ready: boolean; type?: DocType }) {
+  const [file, setFile] = useState<File | null>(null), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
+  const [info, setInfo] = useState({ message: "", phone: "" });
+  const { message, phone } = info;
+  const started = useRef(false);
+  const [share] = useState(() => canShareFiles());
+  useEffect(() => {
+    if (!ready || started.current) return;
+    started.current = true;
+    const t = setTimeout(() => { // espera logo, fotos e QR Code aparecerem
+      const params = new URLSearchParams(window.location.search);
+      setInfo({ message: params.get("msg") ?? "", phone: params.get("fone") ?? "" });
+      const fileName = `${type ? titles[type] : "Documento"} MS AUTO DETAILS.pdf`;
+      const sheets = Array.from(document.querySelectorAll<HTMLElement>(".doc-sheet"));
+      sheetsToPdf(sheets, fileName).then(setFile).catch(() => setFailed(true));
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [ready, type]);
+  async function send() {
+    if (!file) return;
+    setBusy(true);
+    try {
+      if (share) await navigator.share({ files: [file], text: message || undefined, title: file.name.replace(/\.pdf$/, "") });
+      else { downloadFile(file); if (message) window.open(whatsappLink(message, phone), "_blank", "noopener"); }
+    } catch (e) { if (!(e instanceof DOMException && e.name === "AbortError")) setFailed(true); }
+    finally { setBusy(false); }
+  }
+  if (failed) return null; // sem PDF automático: continua o "Salvar PDF / Imprimir"
+  return <button type="button" onClick={() => void send()} disabled={!file || busy} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-60">
+    {!file || busy ? <LoaderCircle className="size-4 animate-spin" /> : <Share2 className="size-4" />}
+    {!file ? "Preparando PDF…" : share ? message ? "Enviar PDF + mensagem" : "Enviar PDF" : message ? "Baixar PDF e abrir WhatsApp" : "Baixar PDF"}
+  </button>;
+}
+
 /* --------------------------------- página --------------------------------- */
 export function DocumentPage() {
   const [state, setState] = useState<{ type: DocType; data: unknown } | null>(null), [error, setError] = useState("");
@@ -214,7 +252,7 @@ export function DocumentPage() {
   return <main className="min-h-screen bg-neutral-200 py-6 print:bg-white print:py-0">
     <div className="doc-toolbar mx-auto mb-4 flex max-w-[210mm] flex-wrap items-center justify-between gap-2 px-3 print:hidden">
       <a href={sitePath("/")} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-sm font-medium shadow-sm"><ArrowLeft className="size-4" />Voltar à gestão</a>
-      <div className="flex items-center gap-2"><p className="hidden text-xs text-neutral-600 sm:block">No celular: Imprimir → “Salvar como PDF”, depois compartilhe o arquivo.</p><button type="button" onClick={() => window.print()} disabled={!state} className="inline-flex items-center gap-1.5 rounded-lg bg-[#d9000f] px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50"><Printer className="size-4" />Salvar PDF / Imprimir</button></div>
+      <div className="flex flex-wrap items-center gap-2"><SharePdf ready={Boolean(state)} type={state?.type} /><button type="button" onClick={() => window.print()} disabled={!state} className="inline-flex items-center gap-1.5 rounded-lg bg-[#d9000f] px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50"><Printer className="size-4" />Salvar PDF / Imprimir</button></div>
     </div>
     {error ? <p role="alert" className="mx-auto max-w-lg rounded-xl bg-white p-6 text-center text-red-700">{error}</p> : !state ? <p role="status" className="text-center text-neutral-600">Preparando documento…</p> :
       state.type === "extrato" || state.type === "balanco" ? <InternalDoc type={state.type} {...(state.data as { data: ServiceStatementData & MonthData; settings: Settings; month: string })} /> : state.type === "catalogo" ? <CatalogDoc d={(state.data as { data: CatalogData }).data} settings={(state.data as { settings: Settings }).settings} /> : state.type === "orcamento" ? <QuoteDoc d={state.data as QuoteDetail} /> : state.type === "vistoria" ? <InspectionDoc d={state.data as InspectionDetail} /> : <WorkOrderDoc d={state.data as WorkOrderDetail} receipt={state.type === "comprovante"} />}

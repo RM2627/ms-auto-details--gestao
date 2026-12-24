@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 3 de 17. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 3 de 18. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 create or replace function ms_query(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$declare result jsonb;month_start date;month_end date;rid bigint;begin perform ms_require_admin();
  if p_action='catalog' then return jsonb_build_object('clients',coalesce((select jsonb_agg(to_jsonb(c) order by name)from clients c),'[]'::jsonb),'products',coalesce((select jsonb_agg(to_jsonb(p)order by name)from products p),'[]'::jsonb),'vehicles',coalesce((select jsonb_agg(to_jsonb(v)order by v.model)from vehicles v where v.active),'[]'::jsonb));end if;

@@ -8,13 +8,16 @@ import { Input } from "@/components/ui/input";
 import { AreaField, Empty, ErrorBox, Form, Loading, Modal, PageHeader, Pill, Segmented, TextField, quoteTone, useLoad, useOnChange } from "@/components/kit";
 import { ClientPicker, VehiclePicker } from "@/components/pickers";
 import { QuoteBenefits } from "@/components/loyalty";
+import { usePricing } from "@/components/sales";
+import { repriceDraft, sizeLabels } from "@/lib/sales-rules";
+import { vehicleSizeOf } from "@/lib/vehicle-rules";
 import { useGestao } from "@/components/gestao-context";
 import { ConfirmAction, useOperations } from "@/components/operations-shared";
 import { QuoteCalculator, QuoteTotals } from "@/components/quote-calculator";
 import { QuoteShareContent } from "@/components/quote-share";
 import { PixChargeButton } from "@/components/pix";
 import { calculateQuoteDraft, draftFromCalculation, emptyQuoteDraft, type QuoteDraft } from "@/lib/quote-calculator";
-import { addDays, brl, dateBR, dateTimeBR, decisionLabel, errorMessage, hhmm, localToday, ops, plateLabel, quoteStatusLabel, read, vehicleName, type AppointmentRow, type QuoteDetail } from "@/lib/gestao";
+import { addDays, brl, dateBR, dateTimeBR, decisionLabel, errorMessage, hhmm, localToday, ops, plateLabel, quoteStatusLabel, read, vehicleName, type AppointmentRow, type ClientRow, type QuoteDetail } from "@/lib/gestao";
 import { sitePath } from "@/lib/site-path";
 import type { Quote } from "@/lib/types";
 
@@ -182,6 +185,7 @@ export function RefuseForm({ detail, onDone }: { detail: QuoteDetail; onDone: ()
 /* ----------------------------- editor ----------------------------- */
 export function QuoteEditor({ quoteId, presetClientId, presetDraft, approvedFlow = false, onSaved }: { quoteId?: number; presetClientId?: number; presetDraft?: QuoteDraft; approvedFlow?: boolean; onSaved: (id: number, next: "send" | "approve" | "none") => void }) {
   const { clients, services, settings } = useGestao();
+  const pricing = usePricing().data;
   const existing = useLoad(() => quoteId ? read<QuoteDetail>("quote", { id: quoteId }) : Promise.resolve(null), [quoteId]);
   const [clientId, setClientId] = useState<number | null>(presetClientId ?? null), [vehicleId, setVehicleId] = useState<number | null>(null);
   const [draft, setDraft] = useState<QuoteDraft>(() => presetDraft ?? emptyQuoteDraft());
@@ -196,6 +200,14 @@ export function QuoteEditor({ quoteId, presetClientId, presetDraft, approvedFlow
   }
   if (!quoteId && !validTouched && settings?.defaultValidityDays && !validUntil) setValidUntil(addDays(localToday(), settings.defaultValidityDays));
   const client = clients.find((c) => c.id === clientId) ?? null;
+  // Escolheu o carro: o porte (SUV, caminhonete) já vem pelo modelo e os preços se ajustam.
+  function pickVehicle(id: number | null, owner: ClientRow | null = client) {
+    setVehicleId(id);
+    const size = vehicleSizeOf(owner?.vehicles.find((v) => v.id === id));
+    if (!size || !pricing || (draft.vehicleSize ?? "carro") === size) return;
+    setDraft((d) => repriceDraft(d, size, services, pricing));
+    toast.info(`Porte: ${sizeLabels[size]} (pelo modelo do carro).`);
+  }
   if (quoteId && !ready) return existing.error ? <ErrorBox error={existing.error} /> : <Loading />;
   if (existing.data && existing.data.quote.status !== "pendente") return <ErrorBox error="Somente orçamentos aguardando aprovação podem ser editados." />;
   async function save(next: "send" | "approve" | "none") {
@@ -211,8 +223,8 @@ export function QuoteEditor({ quoteId, presetClientId, presetDraft, approvedFlow
   }
   const step = (n: number, title: string, done: boolean) => <h3 className="mb-3 flex items-center gap-2 font-semibold"><span className={`grid size-6 place-items-center rounded-full text-xs ${done ? "bg-emerald-600 text-white" : "bg-neutral-900 text-white"}`}>{done ? <Check className="size-3.5" /> : n}</span>{title}</h3>;
   return <div className="space-y-6">
-    <section>{step(1, "Cliente", Boolean(client))}<ClientPicker value={clientId} onChange={(c) => { setClientId(c?.id ?? null); setVehicleId(c?.vehicles.length === 1 ? c.vehicles[0].id : null); }} /></section>
-    {client && <section>{step(2, "Veículo", Boolean(vehicleId))}<VehiclePicker client={client} value={vehicleId} onChange={setVehicleId} /></section>}
+    <section>{step(1, "Cliente", Boolean(client))}<ClientPicker value={clientId} onChange={(c, vid) => { setClientId(c?.id ?? null); pickVehicle(vid ?? (c?.vehicles.length === 1 ? c.vehicles[0].id : null), c); }} /></section>
+    {client && <section>{step(2, "Veículo", Boolean(vehicleId))}<VehiclePicker client={client} value={vehicleId} onChange={(id) => pickVehicle(id)} /></section>}
     <section>{step(client ? 3 : 2, "Serviços e valores", false)}{client && <div className="mb-4"><QuoteBenefits clientId={client.id} draft={draft} onChange={setDraft} /></div>}<QuoteCalculator draft={draft} onChange={setDraft} services={services} disabled={Boolean(busy)} /></section>
     <section className="space-y-4">{step(client ? 4 : 3, "Condições", false)}
       <div className="grid grid-cols-2 gap-3"><TextField label="Data do orçamento" type="date" required value={date} onChange={(e) => setDate(e.target.value)} /><TextField label="Válido até" type="date" value={validUntil} onChange={(e) => { setValidTouched(true); setValidUntil(e.target.value); }} hint={settings?.defaultValidityDays ? `Padrão: ${settings.defaultValidityDays} dias` : "Opcional"} /></div>

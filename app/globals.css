@@ -132,3 +132,6 @@ textarea {
   .doc-footer { break-inside: avoid; }
   h2 { break-after: avoid; }
 }
+
+/* Gerando o PDF para compartilhar: a folha fica no tamanho A4 mesmo na tela do celular. */
+.doc-capturing .doc-sheet { width: 210mm !important; min-height: auto !important; font-size: 13px !important; box-shadow: none !important; }

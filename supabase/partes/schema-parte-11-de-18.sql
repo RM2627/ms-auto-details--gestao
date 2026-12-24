@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 11 de 17. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 11 de 18. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 revoke all on function ms_log(text,text,text,jsonb),ms_ensure_receivable(bigint),ms_slot_taken(date,time,integer,bigint),ms_schedule_quote(bigint,jsonb),ms_open_work_order(bigint,text),ms_vehicle_label(bigint),ms_text(text,integer,text,boolean) from public,anon,authenticated;
 revoke all on function ms_read(text,jsonb),ms_ops(text,jsonb) from public;

@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 16 de 17. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 16 de 18. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — CONFIRMAÇÃO DE AGENDAMENTO, CLUBE MENSAL E INDICAÇÃO.
 -- Confirmação: o Painel mostra quem vem amanhã (e hoje), com a mensagem pronta para o WhatsApp.

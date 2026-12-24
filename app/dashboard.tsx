@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- logotipo estático em site exportado */
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   CalendarDays, CalendarPlus, Check,
   Calculator, CircleDollarSign, ClipboardList, FileCheck2, FileText,
@@ -75,7 +75,8 @@ function MobileNav({ view, onNavigate, onMore }: { view: View; onNavigate: (id: 
   const isActive = (id: View) => view === id || (id === "agenda" && view === "appointments");
   const moreActive = !items.some((item) => isActive(item.id));
   const tab = (active: boolean) => `relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 ${active ? "text-red-700" : "text-neutral-500 active:text-neutral-800"}`;
-  const dot = (active: boolean) => <span aria-hidden="true" className={`absolute top-0 h-0.5 w-6 rounded-full bg-red-700 transition-opacity ${active ? "opacity-100" : "opacity-0"}`} />;
+  // Aba ativa: fundo suave atrás do ícone, no lugar do tracinho em cima.
+  const pill = (active: boolean, icon: ReactNode) => <span aria-hidden="true" className={`grid h-7 w-12 place-items-center rounded-full transition-colors ${active ? "bg-red-50" : ""}`}>{icon}</span>;
   return <nav aria-label="Navegação móvel" className="fixed inset-x-0 bottom-0 z-30 border-t border-neutral-200/80 bg-white/95 px-2 pb-[max(.35rem,env(safe-area-inset-bottom))] pt-1 backdrop-blur lg:hidden">
     <div className="mx-auto grid max-w-md grid-cols-5 items-end">
       {items.map((item) => {
@@ -83,9 +84,9 @@ function MobileNav({ view, onNavigate, onMore }: { view: View; onNavigate: (id: 
         if (item.id === "calculator") return <button key={item.id} type="button" aria-label={item.label} aria-current={active ? "page" : undefined} onClick={() => onNavigate(item.id)} className="flex flex-col items-center gap-0.5 pb-0.5 text-[11px] font-semibold text-neutral-800 focus-visible:outline-none">
           <span className={`-mt-5 grid size-14 place-items-center rounded-full border-4 border-white text-white shadow-lg shadow-red-900/20 transition active:scale-95 ${active ? "bg-[#b8000d]" : "bg-primary"}`}><Icon aria-hidden="true" className="size-6" /></span>{item.shortLabel}
         </button>;
-        return <button key={item.id} type="button" aria-label={item.label} aria-current={active ? "page" : undefined} onClick={() => onNavigate(item.id)} className={tab(active)}>{dot(active)}<Icon aria-hidden="true" className={`size-[22px] ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`} />{item.shortLabel}</button>;
+        return <button key={item.id} type="button" aria-label={item.label} aria-current={active ? "page" : undefined} onClick={() => onNavigate(item.id)} className={tab(active)}>{pill(active, <Icon className={`size-[22px] ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`} />)}{item.shortLabel}</button>;
       })}
-      <button type="button" aria-label="Mais opções" onClick={onMore} className={tab(moreActive)}>{dot(moreActive)}<MoreHorizontal aria-hidden="true" className={`size-[22px] ${moreActive ? "stroke-[2.4]" : "stroke-[1.8]"}`} />Mais</button>
+      <button type="button" aria-label="Mais opções" onClick={onMore} className={tab(moreActive)}>{pill(moreActive, <MoreHorizontal className={`size-[22px] ${moreActive ? "stroke-[2.4]" : "stroke-[1.8]"}`} />)}Mais</button>
     </div>
   </nav>;
 }

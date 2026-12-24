@@ -2,13 +2,13 @@
 /* Acompanhe seu serviço (aviso ao cliente na OS) e cartão fidelidade (configurações). */
 import { useState } from "react";
 import { toast } from "sonner";
-import { Copy, Gift, MessageCircle, Radio } from "lucide-react";
+import { Copy, FileText, Gift, MessageCircle, Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AreaField, ErrorBox, Form, Loading, Panel, TextField, useLoad } from "@/components/kit";
 import { useGestao } from "@/components/gestao-context";
 import { whatsappLink, type WorkOrderDetail } from "@/lib/gestao";
-import { trackingLink } from "@/lib/site-path";
+import { sitePath, trackingLink } from "@/lib/site-path";
 import { normalizeMessages, stageFor, trackingCall, trackingMessage, trackingStageLabels, trackingStages, type TrackingMessages, type TrackingStage } from "@/lib/tracking";
 
 type TrackingSettings = { messages: TrackingMessages; cardEnabled: boolean; cardGoal: number; cardRewardServiceId: number | null; cardServiceIds: number[] };
@@ -29,9 +29,15 @@ export function TrackingNotify({ detail }: { detail: WorkOrderDetail }) {
     {stage && data && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
       <p className="text-sm font-semibold text-emerald-900">Avisar o cliente: {trackingStageLabels[stage]}</p>
       <p className="mt-1 whitespace-pre-line text-sm text-emerald-950/80">{text}</p>
-      <Button asChild className="mt-2 min-h-11 w-full bg-emerald-600 text-white hover:bg-emerald-700" disabled={!phone}>
-        <a href={whatsappLink(text, phone)} target="_blank" rel="noopener noreferrer"><MessageCircle />Enviar no WhatsApp</a>
-      </Button>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        <Button asChild className="min-h-11 bg-emerald-600 text-white hover:bg-emerald-700">
+          <a href={sitePath(`/documento/?tipo=os&id=${detail.appointment.id}&msg=${encodeURIComponent(text)}&fone=${encodeURIComponent(phone)}`)} target="_blank" rel="noopener"><FileText />Enviar com o PDF da OS</a>
+        </Button>
+        <Button asChild variant="outline" className="min-h-11 border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50" disabled={!phone}>
+          <a href={whatsappLink(text, phone)} target="_blank" rel="noopener noreferrer"><MessageCircle />Só a mensagem</a>
+        </Button>
+      </div>
+      <p className="mt-1.5 text-xs text-emerald-900/70">Com o PDF: abre a OS, toque em “Enviar PDF + mensagem”, escolha o WhatsApp e o contato.</p>
       {!phone && <p className="mt-1 text-xs text-amber-700">Sem telefone no cadastro do cliente.</p>}
     </div>}
     <div className="rounded-xl border p-3 text-sm">
