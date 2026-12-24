@@ -192,3 +192,25 @@ export async function removeServiceImage(serviceId: number) {
   const { old } = await catalogCall<{ old: string }>("service_image", { id: serviceId, path: "" });
   if (old) await request(`storage/v1/object/service-images/${old}`, { method: "DELETE" }).catch(() => {});
 }
+
+/* ------------------- fotos de antes e depois no link do cliente ------------------- */
+/** Endereço público da cópia que o cliente vê no "Acompanhe seu serviço". */
+export function clientPhotoUrl(key: string) {
+  return `${(process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "")}/storage/v1/object/public/os-cliente/${key}`;
+}
+
+/** Copia a foto privada da OS para a pasta pública, no caminho do código secreto da OS. */
+export async function shareClientPhoto(photo: { id: string; objectKey: string; contentType: string }, token: string) {
+  const ext = photo.contentType === "image/png" ? "png" : photo.contentType === "image/webp" ? "webp" : "jpg";
+  const key = `${token}/${photo.id}.${ext}`;
+  const blob = await (await request(`storage/v1/object/authenticated/job-photos/${photo.objectKey}`)).blob();
+  await request(`storage/v1/object/os-cliente/${key}`, { method: "POST", headers: { "Content-Type": photo.contentType, "x-upsert": "true" }, body: blob });
+  try { await rpc("ms_client_photos", { p_action: "share", p_data: { id: photo.id, key } }); }
+  catch (error) { await request(`storage/v1/object/os-cliente/${key}`, { method: "DELETE" }).catch(() => {}); throw error; }
+}
+
+/** Tira a foto do link do cliente (apaga a cópia pública; a foto da OS continua). */
+export async function unshareClientPhoto(id: string) {
+  const { key } = await rpc<{ key: string | null }>("ms_client_photos", { p_action: "unshare", p_data: { id } });
+  if (key) await request(`storage/v1/object/os-cliente/${key}`, { method: "DELETE" }).catch(() => {});
+}

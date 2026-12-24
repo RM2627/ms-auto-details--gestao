@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 12 de 18. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 12 de 19. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — MÓDULO "NOTAS FISCAIS" (fase 1: nota guiada).
 -- Só ACRESCENTA tabelas e uma função própria (ms_invoices). Não altera tabelas, funções ou regras já existentes.

@@ -18,7 +18,31 @@ type PublicWorkOrder = {
   items: { description: string; quantity: number }[];
   company: { tradeName: string; contact: string; instagram: string } | null;
   pix: { key: string; name: string; city: string; amountCents: number } | null;
+  photos?: { stage: "before" | "after"; key: string }[];
 };
+
+const photoUrl = (key: string) => `${(process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "")}/storage/v1/object/public/os-cliente/${key}`;
+
+/** Antes e depois: fotos lado a lado, tocar abre grande. */
+function BeforeAfter({ photos }: { photos: { stage: "before" | "after"; key: string }[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const groups = [{ stage: "before", label: "Antes" }, { stage: "after", label: "Depois" }].map((g) => ({ ...g, list: photos.filter((p) => p.stage === g.stage) })).filter((g) => g.list.length);
+  return <section className="space-y-3 rounded-2xl border p-4">
+    <h2 className="font-bold">Antes e depois</h2>
+    {groups.map((g) => <div key={g.stage} className="space-y-1.5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">{g.label}</p>
+      <div className="flex snap-x gap-2 overflow-x-auto pb-1">{g.list.map((p) => <button key={p.key} type="button" onClick={() => setOpen(p.key)} className="w-40 shrink-0 snap-start overflow-hidden rounded-xl bg-neutral-100 sm:w-48">
+        {/* eslint-disable-next-line @next/next/no-img-element -- foto do Storage */}
+        <img src={photoUrl(p.key)} alt={`${g.label} do serviço`} loading="lazy" className="aspect-[4/3] w-full object-cover" />
+      </button>)}</div>
+    </div>)}
+    {open && <div role="dialog" aria-label="Foto" className="fixed inset-0 z-50 grid place-items-center bg-black/90 p-3" onClick={() => setOpen(null)}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- foto do Storage */}
+      <img src={photoUrl(open)} alt="Foto do serviço" className="max-h-full max-w-full rounded-lg object-contain" />
+      <span className="absolute right-4 top-4 rounded-full bg-white/15 px-3 py-1 text-sm text-white">Fechar</span>
+    </div>}
+  </section>;
+}
 
 const headline: Record<string, { title: string; text: string }> = {
   aguardando: { title: "Serviço agendado", text: "Estamos esperando seu veículo." },
@@ -108,6 +132,8 @@ export default function TrackingPage() {
           <p className="flex justify-between border-t pt-2"><span className="text-neutral-500">Valor</span><strong className="tabular-nums">{money(data.amountCents)}</strong></p>
           {data.paid && <p className="font-medium text-emerald-700"><Check className="mr-1 inline size-4" />Pagamento recebido. Obrigado!</p>}
         </section>
+
+        {data.photos && data.photos.length > 0 && <BeforeAfter photos={data.photos} />}
 
         {pixCode && <section className={`rounded-2xl border p-5 ${ready ? "border-emerald-300 bg-emerald-50" : "border-neutral-200"}`}>
           <h2 className="text-lg font-bold">Pagar com Pix</h2>

@@ -40,7 +40,7 @@ if (fresh) {
 let queue = Promise.resolve();
 const serial = (fn) => (queue = queue.then(fn, fn));
 const ARG_TYPES = { p_action: "text", p_data: "jsonb", p_month: "text", p_token: "uuid", p_decision: "text", p_area: "text" };
-const ALLOWED = new Set(["ms_is_admin", "ms_services", "ms_dashboard", "ms_query", "ms_mutate", "ms_public_quote", "ms_respond_quote", "ms_read", "ms_ops", "ms_catalog", "ms_public_catalog", "ms_invoices", "ms_pix", "ms_tax", "ms_sales", "ms_loyalty", "ms_tracking", "ms_public_work_order"]);
+const ALLOWED = new Set(["ms_is_admin", "ms_services", "ms_dashboard", "ms_query", "ms_mutate", "ms_public_quote", "ms_respond_quote", "ms_read", "ms_ops", "ms_catalog", "ms_public_catalog", "ms_invoices", "ms_pix", "ms_tax", "ms_sales", "ms_loyalty", "ms_tracking", "ms_public_work_order", "ms_client_photos"]);
 const tokens = new Map();
 
 function send(res, status, body, type = "application/json") {
@@ -98,6 +98,16 @@ http.createServer(async (req, res) => {
       const allowed = await serial(async () => { await asUser(uid); try { return (await db.query("select ms_is_admin() ok")).rows[0].ok; } catch { return false; } finally { await db.exec("reset role"); } });
       if (!allowed) return send(res, 403, { message: "Sem permissão" });
       if (req.method === "POST") { writeFileSync(file, await body(req)); return send(res, 200, { Key: service[2] }); }
+      if (req.method === "DELETE") { if (existsSync(file)) unlinkSync(file); return send(res, 200, {}); }
+    }
+    // Pasta pública das fotos de antes/depois que o cliente vê no acompanhamento.
+    const shared = url.pathname.match(/^\/storage\/v1\/object\/(public\/)?os-cliente\/([0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp))$/);
+    if (shared) {
+      const file = path.join(dataDir, "fotos", "cliente__" + shared[2].replace("/", "__"));
+      if (req.method === "GET" && shared[1]) { if (!existsSync(file)) return send(res, 404, { message: "Foto não encontrada" }); return send(res, 200, readFileSync(file), shared[3] === "png" ? "image/png" : shared[3] === "webp" ? "image/webp" : "image/jpeg"); }
+      const allowed = await serial(async () => { await asUser(uid); try { return (await db.query("select ms_is_admin() ok")).rows[0].ok; } catch { return false; } finally { await db.exec("reset role"); } });
+      if (!allowed) return send(res, 403, { message: "Sem permissão" });
+      if (req.method === "POST") { writeFileSync(file, await body(req)); return send(res, 200, { Key: shared[2] }); }
       if (req.method === "DELETE") { if (existsSync(file)) unlinkSync(file); return send(res, 200, {}); }
     }
     const object = url.pathname.match(/^\/storage\/v1\/object\/(authenticated\/)?job-photos\/(.+)$/);

@@ -119,10 +119,11 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
 async function photos(url: URL, method: string, init: RequestInit): Promise<Response> {
   if (method === "GET" || method === "DELETE") {
     const id = method === "GET" ? url.searchParams.get("id") : JSON.parse(String(init.body)).id;
-    const photo = await rpc<{ object_key: string } | null>("ms_query", { p_action: "photo", p_data: { id } });
+    const photo = await rpc<{ object_key: string; shared_key?: string | null } | null>("ms_query", { p_action: "photo", p_data: { id } });
     if (!photo) throw new Error("Foto não encontrada.");
     if (method === "GET") return request(`storage/v1/object/authenticated/job-photos/${photo.object_key}`);
     await request(`storage/v1/object/job-photos/${photo.object_key}`, { method: "DELETE" });
+    if (photo.shared_key) await request(`storage/v1/object/os-cliente/${photo.shared_key}`, { method: "DELETE" }).catch(() => {});
     await rpc("ms_mutate", { p_action: "operation_photo_delete", p_data: { id } });
     return Response.json({ ok: true });
   }
