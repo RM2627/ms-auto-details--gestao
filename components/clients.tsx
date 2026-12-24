@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Car, FileText, MessageCircle, Pencil, Plus, ScanSearch, Search, Star, UserRound } from "lucide-react";
+import { Car, Copy, Download, FileText, MessageCircle, Pencil, Plus, ScanSearch, Search, Star, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -94,25 +94,79 @@ function ClientDetailView({ id, onDeleted }: { id: number; onDeleted: () => void
   </div>;
 }
 
+type ClientSort = "nome" | "gasto" | "servicos" | "sumidos" | "recentes";
+const sortLabels: Record<ClientSort, string> = { nome: "Nome (A–Z)", gasto: "Quem mais gastou", servicos: "Quem mais fez serviços", sumidos: "Há mais tempo sem vir", recentes: "Atendidos por último" };
+const daysSince = (iso: string | null) => { if (!iso) return null; const [y, m, d] = iso.slice(0, 10).split("-").map(Number); const now = new Date(); return Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(y, m - 1, d)) / 86_400_000); };
+const agoLabel = (days: number) => days <= 0 ? "hoje" : days === 1 ? "ontem" : days < 60 ? `há ${days} dias` : days < 365 ? `há ${Math.round(days / 30)} meses` : `há ${Math.round(days / 365)} ${Math.round(days / 365) === 1 ? "ano" : "anos"}`;
+
 export function ClientsView() {
   const { clients, params, navigate, reloadClients, bump } = useGestao();
-  const [query, setQuery] = useState(""), [filter, setFilter] = useState<"todos" | "recorrentes">("todos");
+  const [query, setQuery] = useState(""), [filter, setFilter] = useState<"todos" | "recorrentes" | "sumidos">("todos");
+  const [sort, setSort] = useState<ClientSort>("nome");
   const [open, setOpen] = useState<number | null>(params.open ? Number(params.open) : null), [creating, setCreating] = useState(false);
   useOnChange(params, (p) => { if (p.open) setOpen(Number(p.open)); });
+  // "Sumidos": já fizeram serviço e não voltam há 60 dias ou mais.
+  const isAway = (c: (typeof clients)[number]) => (daysSince(c.lastServiceDate) ?? -1) >= 60;
   const rows = useMemo(() => {
     const q = query.toLowerCase(), digits = query.replace(/\D/g, ""), plate = query.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    return clients.filter((c) => (filter === "todos" || c.completedCount >= 2) && (!q || c.name.toLowerCase().includes(q) || (digits.length >= 3 && c.phone.replace(/\D/g, "").includes(digits)) || (plate.length >= 3 && c.vehicles.some((v) => v.plate.includes(plate) || v.model.toUpperCase().includes(plate)))));
-  }, [clients, query, filter]);
+    const list = clients.filter((c) => (filter === "todos" || (filter === "recorrentes" ? c.completedCount >= 2 : isAway(c))) && (!q || c.name.toLowerCase().includes(q) || (digits.length >= 3 && c.phone.replace(/\D/g, "").includes(digits)) || (plate.length >= 3 && c.vehicles.some((v) => v.plate.includes(plate) || v.model.toUpperCase().includes(plate)))));
+    const byName = (a: (typeof list)[number], b: (typeof list)[number]) => a.name.localeCompare(b.name, "pt-BR");
+    const last = (c: (typeof list)[number]) => c.lastServiceDate ?? "";
+    return [...list].sort((a, b) => sort === "gasto" ? b.receivedCents - a.receivedCents || b.completedCount - a.completedCount || byName(a, b)
+      : sort === "servicos" ? b.completedCount - a.completedCount || b.receivedCents - a.receivedCents || byName(a, b)
+      : sort === "recentes" ? last(b).localeCompare(last(a)) || byName(a, b)
+      : sort === "sumidos" ? (a.lastServiceDate ? 0 : 1) - (b.lastServiceDate ? 0 : 1) || last(a).localeCompare(last(b)) || byName(a, b)
+      : byName(a, b));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clients, query, filter, sort]);
   const selected = clients.find((c) => c.id === open);
+  const totalSpent = rows.reduce((sum, c) => sum + c.receivedCents, 0), totalServices = rows.reduce((sum, c) => sum + c.completedCount, 0);
+  const ranked = sort === "gasto" || sort === "servicos";
+  const copyList = async () => {
+    const lines = rows.filter((c) => c.phone).map((c) => `${c.name} — ${c.phone}`);
+    if (!lines.length) { toast.error("Nenhum cliente desta lista tem telefone."); return; }
+    try { await navigator.clipboard.writeText(lines.join("\n")); toast.success(`${lines.length} contatos copiados.`); } catch { toast.error("Não foi possível copiar."); }
+  };
+  const downloadCsv = () => {
+    const esc = (v: string) => `"${v.replaceAll('"', '""')}"`;
+    const head = ["Cliente", "Telefone", "Serviços concluídos", "Total gasto (R$)", "Ticket médio (R$)", "Último serviço"];
+    const body = rows.map((c) => [c.name, c.phone, String(c.completedCount), (c.receivedCents / 100).toFixed(2).replace(".", ","), c.completedCount ? (c.receivedCents / c.completedCount / 100).toFixed(2).replace(".", ",") : "", c.lastServiceDate ? dateBR(c.lastServiceDate) : ""]);
+    const csv = "\ufeff" + [head, ...body].map((r) => r.map(esc).join(";")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a"); a.href = url; a.download = `clientes-ms-${sortLabels[sort].toLowerCase().replace(/[^a-z0-9]+/gi, "-")}.csv`; a.click(); URL.revokeObjectURL(url);
+  };
   return <div className="space-y-5">
     <PageHeader eyebrow="Relacionamento" title="Clientes e veículos" description="Cadastro único: escolha o cliente e o veículo em qualquer orçamento, vistoria ou atendimento." actions={<Button className="min-h-11 bg-primary text-white hover:bg-[#b8000d]" onClick={() => setCreating(true)}><Plus />Novo cliente</Button>} />
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center"><div className="relative flex-1 sm:max-w-md"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" /><Input value={query} onChange={(e) => setQuery(e.target.value)} className="h-11 bg-white pl-9" placeholder="Nome, telefone, placa ou modelo" aria-label="Buscar cliente" /></div><Segmented label="Filtro" value={filter} onChange={setFilter} options={[{ value: "todos", label: `Todos ${clients.length}` }, { value: "recorrentes", label: "Recorrentes" }]} /></div>
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+      <div className="relative flex-1 lg:max-w-md"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" /><Input value={query} onChange={(e) => setQuery(e.target.value)} className="h-11 bg-white pl-9" placeholder="Nome, telefone, placa ou modelo" aria-label="Buscar cliente" /></div>
+      <Segmented label="Filtro" value={filter} onChange={setFilter} options={[{ value: "todos", label: `Todos ${clients.length}` }, { value: "recorrentes", label: "Recorrentes" }, { value: "sumidos", label: "Sumidos" }]} />
+      <label className="flex items-center gap-2 text-sm"><span className="shrink-0 text-neutral-500">Ordenar</span>
+        <select aria-label="Ordenar clientes" className="h-11 min-w-0 flex-1 rounded-md border border-input bg-white px-3 text-sm lg:w-56 lg:flex-none" value={sort} onChange={(e) => setSort(e.target.value as ClientSort)}>
+          {(Object.keys(sortLabels) as ClientSort[]).map((k) => <option key={k} value={k}>{sortLabels[k]}</option>)}</select></label>
+    </div>
+    {filter === "sumidos" && <p className="text-sm text-neutral-500">Clientes que já fizeram serviço e não voltam há 60 dias ou mais — bons para uma campanha de retorno.</p>}
+    {rows.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-neutral-100 px-4 py-3 text-sm">
+      <p><strong>{rows.length}</strong> {rows.length === 1 ? "cliente" : "clientes"} · <strong>{totalServices}</strong> serviços · <strong>{brl(totalSpent)}</strong> recebidos</p>
+      <div className="flex gap-2"><Button size="sm" variant="outline" onClick={copyList}><Copy />Copiar contatos</Button><Button size="sm" variant="outline" onClick={downloadCsv}><Download />Planilha</Button></div>
+    </div>}
     {rows.length === 0 ? <Empty title={clients.length ? "Nenhum cliente encontrado" : "Nenhum cliente cadastrado"} action={!clients.length && <Button onClick={() => setCreating(true)}><Plus />Cadastrar</Button>} /> :
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{rows.map((c) => <button key={c.id} type="button" onClick={() => setOpen(c.id)} className="rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-neutral-300 hover:shadow-sm">
-        <div className="flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-neutral-100 text-neutral-500"><UserRound className="size-5" /></span><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate font-semibold">{c.name}</p>{c.completedCount >= 2 && <Star className="size-3.5 shrink-0 fill-amber-400 text-amber-400" aria-label="Recorrente" />}</div><p className="truncate text-sm text-neutral-500">{c.phone || "Sem telefone"}</p></div></div>
-        {c.vehicles.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{c.vehicles.slice(0, 3).map((v) => <span key={v.id} className="inline-flex items-center gap-1 rounded-lg bg-neutral-100 px-2 py-1 text-xs"><Car className="size-3" />{v.model}{v.plate ? ` · ${plateLabel(v.plate)}` : ""}</span>)}{c.vehicles.length > 3 && <span className="text-xs text-neutral-500">+{c.vehicles.length - 3}</span>}</div>}
-        <p className="mt-3 text-xs text-neutral-500">{c.completedCount} serviço(s){c.lastServiceDate ? ` · último em ${dateBR(c.lastServiceDate)}` : ""}{c.receivedCents ? ` · ${brl(c.receivedCents)} pagos` : ""}</p>
-      </button>)}</div>}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{rows.map((c, index) => {
+        const days = daysSince(c.lastServiceDate);
+        return <button key={c.id} type="button" onClick={() => setOpen(c.id)} className="rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-neutral-300 hover:shadow-sm">
+          <div className="flex items-start gap-3">
+            {ranked && (sort === "gasto" ? c.receivedCents > 0 : c.completedCount > 0) ? <span className={`grid size-10 shrink-0 place-items-center rounded-full text-sm font-black ${index === 0 ? "bg-amber-400 text-amber-950" : index === 1 ? "bg-neutral-300 text-neutral-800" : index === 2 ? "bg-orange-300 text-orange-950" : "bg-neutral-100 text-neutral-600"}`}>{index + 1}º</span>
+              : <span className="grid size-10 shrink-0 place-items-center rounded-full bg-neutral-100 text-neutral-500"><UserRound className="size-5" /></span>}
+            <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate font-semibold">{c.name}</p>{c.completedCount >= 2 && <Star className="size-3.5 shrink-0 fill-amber-400 text-amber-400" aria-label="Recorrente" />}</div><p className="truncate text-sm text-neutral-500">{c.phone || "Sem telefone"}</p></div>
+          </div>
+          <dl className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-neutral-50 p-2.5 text-center">
+            <div><dt className="text-[11px] text-neutral-500">Gastou</dt><dd className={`text-sm font-bold tabular-nums ${sort === "gasto" ? "text-red-700" : ""}`}>{brl(c.receivedCents)}</dd></div>
+            <div><dt className="text-[11px] text-neutral-500">Serviços</dt><dd className={`text-sm font-bold tabular-nums ${sort === "servicos" ? "text-red-700" : ""}`}>{c.completedCount}</dd></div>
+            <div><dt className="text-[11px] text-neutral-500">Último</dt><dd className={`text-sm font-bold ${sort === "sumidos" && days !== null && days >= 60 ? "text-amber-700" : ""}`}>{days === null ? "—" : agoLabel(days)}</dd></div>
+          </dl>
+          {c.completedCount > 0 && <p className="mt-2 text-xs text-neutral-500">Ticket médio {brl(Math.round(c.receivedCents / c.completedCount))}</p>}
+          {c.vehicles.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{c.vehicles.slice(0, 3).map((v) => <span key={v.id} className="inline-flex items-center gap-1 rounded-lg bg-neutral-100 px-2 py-1 text-xs"><Car className="size-3" />{v.model}{v.plate ? ` · ${plateLabel(v.plate)}` : ""}</span>)}{c.vehicles.length > 3 && <span className="text-xs text-neutral-500">+{c.vehicles.length - 3}</span>}</div>}
+        </button>;
+      })}</div>}
     <Modal open={creating} onOpenChange={setCreating} title="Novo cliente" description="Depois de salvar, cadastre os veículos dele.">
       <ClientForm onSaved={async (id) => { await reloadClients(); bump(); setCreating(false); setOpen(id); toast.success("Cliente cadastrado."); }} />
     </Modal>
