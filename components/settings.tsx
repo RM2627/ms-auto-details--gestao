@@ -8,6 +8,7 @@ import { SalesSettingsPanel } from "@/components/sales";
 import { LoyaltySettingsPanel } from "@/components/loyalty";
 import { TrackingSettingsPanel } from "@/components/tracking";
 import { AssistantSettingsPanel } from "@/components/assistant";
+import { ComboSettingsPanel } from "@/components/combos";
 import { useGestao } from "@/components/gestao-context";
 import { hhmm, ops, type Settings } from "@/lib/gestao";
 
@@ -51,5 +52,6 @@ export function SettingsView() {
     {settings && <LoyaltySettingsPanel />}
     {settings && <TrackingSettingsPanel />}
     {settings && <AssistantSettingsPanel />}
+    {settings && <ComboSettingsPanel />}
   </div>;
 }

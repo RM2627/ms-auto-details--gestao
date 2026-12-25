@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 10 de 20. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 10 de 21. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 create or replace function ms_ops(p_action text,p_data jsonb default '{}'::jsonb) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
 declare d jsonb:=coalesce(p_data->'data','{}'::jsonb);rid bigint:=case when coalesce(p_data->>'id','') ~ '^[0-9]{1,18}$' then (p_data->>'id')::bigint else null end;
  cid bigint;vid bigint;aid bigint;qid bigint;num bigint;c clients;q quotes;a appointments;w work_orders;pricing jsonb;v_plate text;v_year integer;v_status text;v_order text[]:=array['aguardando','recebido','em_execucao','aguardando_finalizacao','concluido','entregue'];op uuid;

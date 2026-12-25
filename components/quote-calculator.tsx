@@ -9,6 +9,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { ServicePicker } from "@/components/service-picker";
 import { usePricing, VehicleSizePicker } from "@/components/sales";
 import { QuoteAssistant } from "@/components/assistant";
+import { QuoteSuggestions } from "@/components/combos";
 import { addPackageToDraft, isAutomotive, packagePriceFor, repriceDraft, servicePriceFor, type ServicePackage } from "@/lib/sales";
 import { TaxCover } from "@/components/balance";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
@@ -88,6 +89,7 @@ export function QuoteCalculator({ draft, onChange, services, catalogLoading = fa
       <p className="text-xs leading-5 text-neutral-500">{size !== "carro" && hasAutomotive ? `Preços de ${size === "suv" ? "SUV" : "caminhonete"} nos serviços automotivos. ` : ""}O preço do catálogo entra como sugestão e pode ser ajustado. Tocar de novo no mesmo serviço aumenta a quantidade. Para algo fora do catálogo, use um item avulso.</p>
     </div>
     <QuoteAssistant draft={draft} onChange={onChange} services={services} priceOf={priceOf} />
+    <QuoteSuggestions draft={draft} onChange={onChange} services={services} priceOf={priceOf} />
 
     <div className="space-y-3">{draft.items.map((item, index) => {
       let lineTotal = "—";
