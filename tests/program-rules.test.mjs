@@ -103,3 +103,10 @@ test("mês pago adiantado", () => {
   assert.match(memberAlerts(pending, memberStatus(pending, S, "2027-01-20"), S, "2027-01-20").find((a) => a.kind === "mes").message, /R\$\s?200,00/);
   assert.equal(memberStatus({ ...base, charges: [{ month: "2027-01", washes: 4, status: "cancelado" }] }, S, "2027-01-20").monthCharge, null);
 });
+
+test("próxima lavagem: lavou fora do dia fixo, conta para aquela semana", () => {
+  const fri = memberStatus(member("semanal", [v("2026-12-19", ["entrada"]), v("2026-12-25", ["manutencao"])]), S, "2026-12-25");
+  assert.equal(fri.nextDate, "2027-01-02", "lavou na sexta: o sábado seguinte não conta");
+  const wed = memberStatus(member("semanal", [v("2026-12-19", ["entrada"]), v("2026-12-23", ["manutencao"])]), S, "2026-12-24");
+  assert.equal(wed.nextDate, "2026-12-26", "lavou na quarta: mantém o sábado");
+});

@@ -82,7 +82,7 @@ export function memberStatus(m: Pick<ProgramMember, "plan" | "weekday" | "visits
   const avgMaintenanceMinutes = maint.length ? Math.round(maint.reduce((a, v) => a + (v.realMinutes ?? 0), 0) / maint.length) : null;
 
   // Próxima lavagem: o dia da semana combinado, respeitando o intervalo do plano desde a última visita.
-  const earliest = lastVisit ? addDays(lastVisit, PLAN_INTERVAL[m.plan] - 6) : today;
+  const earliest = lastVisit ? addDays(lastVisit, PLAN_INTERVAL[m.plan] - 4) : today;
   let nextDate = earliest > today ? earliest : today;
   while (weekdayOf(nextDate) !== m.weekday) nextDate = addDays(nextDate, 1);
 

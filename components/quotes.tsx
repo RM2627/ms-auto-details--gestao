@@ -54,7 +54,7 @@ export function ScheduleFields({ value, onChange, ignoreId }: { value: ScheduleV
     <div className="grid grid-cols-2 gap-3">
       <TextField label="Data" type="date" required value={value.date} onChange={set("date")} />
       <TextField label="Horário" type="time" required value={value.time} onChange={set("time")} />
-      <TextField label="Duração (min)" type="number" min={15} max={1440} step={15} required value={value.durationMinutes} onChange={set("durationMinutes")} />
+      <TextField label="Duração (min)" type="number" min={15} max={1440} step={5} required value={value.durationMinutes} onChange={set("durationMinutes")} />
       <TextField label="Local (opcional)" maxLength={300} value={value.location} onChange={set("location")} placeholder="Estúdio ou endereço" />
     </div>
     {day && <div className="rounded-xl bg-neutral-50 p-3 text-sm">
