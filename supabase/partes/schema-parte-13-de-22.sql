@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 13 de 21. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 13 de 22. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — COBRANÇA POR PIX (fase 1: Pix "copia e cola" com a chave da empresa).
 -- Acrescenta a configuração do Pix e mostra o Pix no link do orçamento aprovado (se ativado).

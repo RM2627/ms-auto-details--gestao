@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 21 de 21. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 21 de 22. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — COMBINAÇÕES SUGERIDAS NO ORÇAMENTO ("Combina bem com").
 -- Quando o orçamento tem um dos serviços de gatilho, o sistema sugere outro que combina, com o motivo.

@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 20 de 21. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 20 de 22. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — ASSISTENTE DE ORÇAMENTO ("O cliente pediu algo a mais?").
 -- Pedidos comuns do cliente ligados ao adicional que resolve e aos serviços que já incluem,

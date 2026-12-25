@@ -12,6 +12,7 @@ import { QuoteAssistant } from "@/components/assistant";
 import { QuoteSuggestions } from "@/components/combos";
 import { addPackageToDraft, isAutomotive, packagePriceFor, repriceDraft, servicePriceFor, type ServicePackage } from "@/lib/sales";
 import { TaxCover } from "@/components/balance";
+import { QuoteThermometer } from "@/components/pricing";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { addCatalogService, calculateQuoteDraft, MAX_QUOTE_ITEMS, parseMoneyInput, type QuoteCalculation, type QuoteDraft, type QuoteItemDraft } from "@/lib/quote-calculator";
 import type { Service } from "@/lib/service-catalog";
@@ -123,6 +124,7 @@ export function QuoteCalculator({ draft, onChange, services, catalogLoading = fa
     <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-neutral-600" aria-live="polite" aria-atomic="true">
       {calculation ? <QuoteTotals calculation={calculation} /> : <p role="alert" className="text-sm text-red-700">{calculationError}</p>}
     </div>
+    {calculation && <QuoteThermometer draft={draft} onChange={onChange} totalCents={calculation.totalCents} />}
     {calculation && <TaxCover draft={draft} onChange={onChange} totalCents={calculation.totalCents} />}
   </fieldset>;
 }
