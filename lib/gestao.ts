@@ -96,11 +96,12 @@ export const workOrderSteps: { id: WorkOrderStatus; label: string; short: string
   { id: "aguardando", label: "Aguardando atendimento", short: "Aguardando" },
   { id: "recebido", label: "Veículo recebido", short: "Recebido" },
   { id: "em_execucao", label: "Em execução", short: "Execução" },
-  { id: "aguardando_finalizacao", label: "Aguardando finalização", short: "Finalização" },
-  { id: "concluido", label: "Concluído", short: "Concluído" },
+  { id: "concluido", label: "Pronto", short: "Pronto" },
   { id: "entregue", label: "Entregue", short: "Entregue" },
 ];
-export const workOrderLabel = (status?: string | null) => status === "cancelado" ? "Cancelado" : workOrderSteps.find((s) => s.id === status)?.label ?? "—";
+export const workOrderLabel = (status?: string | null) => status === "cancelado" ? "Cancelado" : status === "aguardando_finalizacao" ? "Em execução" : workOrderSteps.find((s) => s.id === status)?.label ?? "—";
+/** Posição da OS nas etapas. "Aguardando finalização" saiu do caminho: OS antigas nela contam como "Em execução". */
+export const workOrderStepIndex = (status?: string | null) => workOrderSteps.findIndex((s) => s.id === (status === "aguardando_finalizacao" ? "em_execucao" : status));
 export const paymentLabels: Record<string, string> = { pix: "Pix", dinheiro: "Dinheiro", cartao: "Cartão", transferencia: "Transferência", "a definir": "A definir" };
 
 /* ------------------------------ fotos ------------------------------ */

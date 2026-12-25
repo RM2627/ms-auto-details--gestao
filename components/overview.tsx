@@ -28,7 +28,7 @@ export function OverviewView() {
   const balance = data.monthReceivedCents - data.monthExpensesCents;
   // As chaves vêm convertidas para camelCase (em_execucao → emExecucao).
   const wo = (status: string) => (data.workOrders as Record<string, number>)[status.replace(/_([a-z])/g, (_, l: string) => l.toUpperCase())] || 0;
-  const openOrders = workOrderSteps.filter((s) => !["concluido", "entregue"].includes(s.id)).reduce((n, s) => n + wo(s.id), 0);
+  const openOrders = workOrderSteps.filter((s) => !["concluido", "entregue"].includes(s.id)).reduce((n, s) => n + wo(s.id), 0) + wo("aguardando_finalizacao");
   const hour = new Date().getHours();
   const chartData = (chart.data?.byMonth ?? []).map((m) => ({ month: new Date(`${m.month}-01T12:00:00Z`).toLocaleDateString("pt-BR", { month: "short", timeZone: "UTC" }).replace(".", ""), recebido: m.receivedCents / 100, despesas: m.expensesCents / 100 }));
   return <div className="space-y-6">

@@ -12,7 +12,7 @@ import { IncomeWorkflowActions } from "@/components/service-workflow";
 import { ServiceStatementTab } from "@/components/balance";
 import { TrackingNotify } from "@/components/tracking";
 import { VehicleDiagram, damageLabel, regionLabel } from "@/components/vehicle-diagram";
-import { brl, dateBR, dateTimeBR, errorMessage, hhmm, ops, plateLabel, read, vehicleName, whatsappLink, workOrderLabel, workOrderSteps, type WorkOrderDetail, type WorkOrderRow, type WorkOrderStatus } from "@/lib/gestao";
+import { brl, dateBR, dateTimeBR, errorMessage, hhmm, ops, plateLabel, read, vehicleName, whatsappLink, workOrderLabel, workOrderStepIndex, workOrderSteps, type WorkOrderDetail, type WorkOrderRow, type WorkOrderStatus } from "@/lib/gestao";
 import { sitePath } from "@/lib/site-path";
 import type { Appointment, Income } from "@/lib/types";
 
@@ -44,18 +44,38 @@ function messageTemplates(detail: WorkOrderDetail) {
 
 function NextStep({ detail, onDone }: { detail: WorkOrderDetail; onDone: () => void }) {
   const { bump } = useGestao();
-  const status = detail.workOrder.status, index = workOrderSteps.findIndex((s) => s.id === status);
+  const status = detail.workOrder.status, index = workOrderStepIndex(status);
   const next = index >= 0 && index < workOrderSteps.length - 1 ? workOrderSteps[index + 1] : null;
   const [note, setNote] = useState(""), [busy, setBusy] = useState(false);
   if (!next) return null;
-  async function go(target: WorkOrderStatus, force = false) {
+  async function go(target: WorkOrderStatus | WorkOrderStatus[], force = false) {
+    const targets = Array.isArray(target) ? target : [target];
     setBusy(true);
-    try { await ops("work_order_status", { id: detail.appointment.id, data: { status: target, note, force } }); toast.success(`OS em: ${workOrderLabel(target)}`); setNote(""); bump(); onDone(); }
-    catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
+    try {
+      for (const t of targets) await ops("work_order_status", { id: detail.appointment.id, data: { status: t, note, force } });
+      toast.success(`OS em: ${workOrderLabel(targets[targets.length - 1])}`); setNote(""); bump(); onDone();
+      setTimeout(() => document.getElementById("aviso-cliente")?.scrollIntoView({ behavior: "smooth", block: "center" }), 700);
+    } catch (e) { toast.error(errorMessage(e)); bump(); onDone(); } finally { setBusy(false); }
   }
+  // Atalhos: dois passos num toque quando o carro chega e já começa, ou quando o cliente leva na hora.
+  type Shortcut = { label: string; hint: string; to: WorkOrderStatus[] };
+  const shortcut: { main: Shortcut; alt: Shortcut } | null = status === "aguardando" ? {
+    main: { label: "Recebi e já vou começar", hint: "Marca recebido e em execução agora", to: ["recebido", "em_execucao"] },
+    alt: { label: "Só recebi", hint: "Começo o serviço depois", to: ["recebido"] } }
+    : status === "em_execucao" || status === "aguardando_finalizacao" ? {
+      main: { label: "Pronto", hint: "Avisa que pode buscar", to: ["concluido"] },
+      alt: { label: "Pronto e entregue", hint: "O cliente já levou o carro", to: ["concluido", "entregue"] } }
+      : null;
+  const big = (sc: Shortcut, primary: boolean) => <button type="button" disabled={busy} onClick={() => void go(sc.to)}
+    className={`flex min-h-14 w-full items-center gap-3 rounded-2xl px-4 py-2.5 text-left transition disabled:opacity-60 ${primary ? "bg-primary text-white hover:bg-[#b8000d]" : "border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-50"}`}>
+    <span className="min-w-0 flex-1"><span className="block text-base font-semibold leading-tight">{sc.label}</span><span className={`block text-xs ${primary ? "text-white/80" : "text-neutral-500"}`}>{sc.hint}</span></span>
+    <ArrowRight className="size-5 shrink-0" />
+  </button>;
+  const pendingPay = (next.id === "concluido" || shortcut?.main.to.includes("concluido")) && detail.income?.status === "pendente";
   return <div className="space-y-2">
-    <Button disabled={busy} className="min-h-12 w-full bg-primary text-base text-white hover:bg-[#b8000d]" onClick={() => void go(next.id)}>Avançar para “{next.label}”<ArrowRight /></Button>
-    {next.id === "concluido" && detail.income?.status === "pendente" && <p className="text-center text-xs text-neutral-500">Concluir não registra pagamento. Depois, use “Receber” no financeiro desta OS.</p>}
+    {shortcut ? <div className="grid gap-2 sm:grid-cols-2">{big(shortcut.main, true)}{big(shortcut.alt, false)}</div>
+      : big({ label: next.id === "entregue" ? "Entregue" : `Avançar para “${next.label}”`, hint: next.id === "entregue" ? "O cliente buscou o carro" : next.id === "em_execucao" ? "Começar o serviço agora" : "", to: [next.id] }, true)}
+    {pendingPay && <p className="text-center text-xs text-neutral-500">O pagamento continua “a receber”: registre em Extrato quando o cliente pagar.</p>}
     <details className="text-sm"><summary className="cursor-pointer text-neutral-500">Outras opções da etapa</summary>
       <div className="mt-3 space-y-3 rounded-xl border p-3">
         <TextField label="Observação da mudança (opcional)" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
@@ -75,13 +95,28 @@ export function WorkOrderDetailView({ appointmentId }: { appointmentId: number }
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (loading && data === null) return <Loading />;
   if (!data) return <Empty title="Este atendimento ainda não tem OS" action={<Button onClick={async () => { await ops("work_order_open", { id: appointmentId }); bump(); }}><Wrench />Abrir ordem de serviço</Button>} />;
-  const w = data.workOrder, a = data.appointment, idx = workOrderSteps.findIndex((s) => s.id === w.status);
+  const w = data.workOrder, a = data.appointment, idx = workOrderStepIndex(w.status);
   const client = clients.find((c) => c.id === a.clientId);
   const counts = (data.inspection?.marks ?? []).reduce<Record<string, number>>((acc, m) => ({ ...acc, [m.region]: (acc[m.region] || 0) + 1 }), {});
   const finished = w.status === "concluido" || w.status === "entregue";
   return <div className="space-y-5">
-    <div className="flex flex-wrap items-center gap-2"><Pill tone={workOrderTone(w.status)}>{workOrderLabel(w.status)}</Pill><span className="text-sm text-neutral-500">Aberta em {dateTimeBR(w.createdAt)}</span></div>
-    {w.status !== "cancelado" && <ol className="grid grid-cols-6 gap-1" aria-label="Etapas da OS">{workOrderSteps.map((s, i) => <li key={s.id} className="min-w-0"><div className={`h-1.5 rounded-full ${i <= idx ? "bg-red-700" : "bg-neutral-200"}`} /><p className={`mt-1 truncate text-[11px] ${i === idx ? "font-semibold text-neutral-950" : "text-neutral-500"}`}>{s.short}</p></li>)}</ol>}
+    <div className="rounded-2xl bg-neutral-950 p-4 text-white">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-medium uppercase tracking-wide text-white/50">OS nº {w.number}</p>
+          <p className="truncate text-xl font-bold">{a.client}</p>
+          <p className="truncate text-sm text-white/70">{[data.vehicle ? vehicleName(data.vehicle) : "", data.vehicle?.plate ? plateLabel(data.vehicle.plate) : ""].filter(Boolean).join(" · ") || "Sem veículo"}</p>
+        </div>
+        <Pill tone={workOrderTone(w.status)}>{workOrderLabel(w.status)}</Pill>
+      </div>
+      <p className="mt-2 line-clamp-2 text-sm text-white/80">{a.service}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <span className="text-lg font-bold">{brl(data.income?.amountCents ?? a.amountCents)}</span>
+        <span className={data.income?.status === "recebido" ? "text-emerald-300" : "text-amber-300"}>{data.income?.status === "recebido" ? "Pago" : data.income?.status === "pendente" ? "A receber" : ""}</span>
+        <span className="text-white/60">{dateBR(a.date)} às {hhmm(a.time)}</span>
+      </div>
+    </div>
+    {w.status !== "cancelado" && <ol className="grid grid-cols-5 gap-1" aria-label="Etapas da OS">{workOrderSteps.map((s, i) => { const at = ({ aguardando: w.createdAt, recebido: w.receivedAt, em_execucao: w.startedAt, concluido: w.finishedAt, entregue: w.deliveredAt } as Record<string, string | null>)[s.id]; return <li key={s.id} className="min-w-0"><div className={`h-1.5 rounded-full ${i <= idx ? "bg-red-700" : "bg-neutral-200"}`} /><p className={`mt-1 truncate text-[11px] ${i === idx ? "font-semibold text-neutral-950" : "text-neutral-500"}`}>{s.short}</p>{i <= idx && at && <p className="text-[10px] text-neutral-400">{new Date(at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Recife" })}</p>}</li>; })}</ol>}
     {w.status !== "cancelado" && <NextStep detail={data} onDone={reload} />}
     <TrackingNotify detail={data} />
     <Segmented label="Seções da OS" value={tab} onChange={setTab} options={[{ value: "resumo", label: "Resumo" }, { value: "execucao", label: "Checklist e fotos" }, { value: "extrato", label: "Extrato" }, { value: "historico", label: `Histórico ${data.events.length}` }]} />

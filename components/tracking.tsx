@@ -25,29 +25,25 @@ export function TrackingNotify({ detail }: { detail: WorkOrderDetail }) {
   const text = stage && data ? trackingMessage(normalizeMessages(data.messages)[stage], vars) : "";
   const linkText = trackingMessage("Olá, {nome}! Acompanhe o serviço do seu {veiculo} por este link: {link}", vars);
   const copy = async () => { try { await navigator.clipboard.writeText(link); toast.success("Link copiado."); } catch { toast.error("Não foi possível copiar."); } };
-  return <div className="space-y-3">
-    {stage && data && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-      <p className="text-sm font-semibold text-emerald-900">Avisar o cliente: {trackingStageLabels[stage]}</p>
-      <p className="mt-1 whitespace-pre-line text-sm text-emerald-950/80">{text}</p>
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
-        <Button asChild className="min-h-11 bg-emerald-600 text-white hover:bg-emerald-700">
-          <a href={sitePath(`/documento/?tipo=os&id=${detail.appointment.id}&msg=${encodeURIComponent(text)}&fone=${encodeURIComponent(phone)}`)} target="_blank" rel="noopener"><FileText />Enviar com o PDF da OS</a>
-        </Button>
-        <Button asChild variant="outline" className="min-h-11 border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50" disabled={!phone}>
-          <a href={whatsappLink(text, phone)} target="_blank" rel="noopener noreferrer"><MessageCircle />Só a mensagem</a>
-        </Button>
-      </div>
-      <p className="mt-1.5 text-xs text-emerald-900/70">Com o PDF: abre a OS, toque em “Enviar PDF + mensagem”, escolha o WhatsApp e o contato.</p>
-      {!phone && <p className="mt-1 text-xs text-amber-700">Sem telefone no cadastro do cliente.</p>}
-    </div>}
-    <div className="rounded-xl border p-3 text-sm">
-      <p className="flex items-center gap-2 font-semibold"><Radio className="size-4 text-red-700" />Acompanhe seu serviço</p>
-      <p className="mt-0.5 text-neutral-500">O cliente vê a etapa, o valor e o Pix, e pode ligar os avisos no celular.</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={copy}><Copy />Copiar link</Button>
-        {phone && <Button asChild size="sm" variant="outline"><a href={whatsappLink(linkText, phone)} target="_blank" rel="noopener noreferrer"><MessageCircle />Mandar só o link</a></Button>}
-        <Button asChild size="sm" variant="ghost"><a href={link} target="_blank" rel="noopener">Ver como o cliente vê</a></Button>
-      </div>
+  // Na prévia, o link vira uma etiqueta curta (no WhatsApp vai o link inteiro).
+  const preview = (t: string) => t.split(link).flatMap((part, k) => k ? [<span key={k} className="mx-0.5 inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-xs font-medium text-emerald-800"><Radio className="size-3" />link de acompanhamento</span>, part] : [part]);
+  const first = (detail.client?.name || detail.appointment.client).split(" ")[0];
+  const msg = text || linkText;
+  return <div id="aviso-cliente" className="scroll-mt-24 rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
+    <p className="text-sm font-semibold text-emerald-900">{stage ? `Avisar ${first}: ${trackingStageLabels[stage]}` : `Mandar para ${first} o link de acompanhamento`}</p>
+    {data || !stage ? <p className="mt-1 whitespace-pre-line text-sm leading-6 text-emerald-950/80">{preview(msg)}</p> : <p className="mt-1 text-sm text-emerald-900/60">Carregando a mensagem…</p>}
+    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      <Button asChild className="min-h-12 bg-emerald-600 text-white hover:bg-emerald-700">
+        <a href={sitePath(`/documento/?tipo=os&id=${detail.appointment.id}&msg=${encodeURIComponent(msg)}&fone=${encodeURIComponent(phone)}`)} target="_blank" rel="noopener"><FileText />WhatsApp com o PDF da OS</a>
+      </Button>
+      <Button asChild variant="outline" className="min-h-12 border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50" disabled={!phone}>
+        <a href={whatsappLink(msg, phone)} target="_blank" rel="noopener noreferrer"><MessageCircle />Só a mensagem</a>
+      </Button>
+    </div>
+    {!phone && <p className="mt-1 text-xs text-amber-700">Sem telefone no cadastro do cliente.</p>}
+    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-emerald-200 pt-2 text-sm">
+      <button type="button" onClick={copy} className="inline-flex min-h-9 items-center gap-1.5 text-emerald-900 hover:underline"><Copy className="size-4" />Copiar link</button>
+      <a href={link} target="_blank" rel="noopener" className="inline-flex min-h-9 items-center gap-1.5 text-emerald-900 hover:underline"><Radio className="size-4" />Ver como o cliente vê</a>
     </div>
   </div>;
 }
