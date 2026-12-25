@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 1 de 22. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 1 de 23. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 -- MS AUTO DETAILS — execute uma vez no SQL Editor do Supabase.
 begin;
 create extension if not exists pgcrypto;

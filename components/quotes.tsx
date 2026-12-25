@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { AreaField, Empty, ErrorBox, Form, Loading, Modal, PageHeader, Pill, Segmented, TextField, quoteTone, useLoad, useOnChange } from "@/components/kit";
 import { ClientPicker, VehiclePicker } from "@/components/pickers";
 import { QuoteBenefits } from "@/components/loyalty";
+import { QuoteProgram } from "@/components/program";
 import { usePricing } from "@/components/sales";
 import { repriceDraft, sizeLabels } from "@/lib/sales-rules";
 import { vehicleSizeOf } from "@/lib/vehicle-rules";
@@ -225,7 +226,7 @@ export function QuoteEditor({ quoteId, presetClientId, presetDraft, approvedFlow
   return <div className="space-y-6">
     <section>{step(1, "Cliente", Boolean(client))}<ClientPicker value={clientId} onChange={(c, vid) => { setClientId(c?.id ?? null); pickVehicle(vid ?? (c?.vehicles.length === 1 ? c.vehicles[0].id : null), c); }} /></section>
     {client && <section>{step(2, "Veículo", Boolean(vehicleId))}<VehiclePicker client={client} value={vehicleId} onChange={(id) => pickVehicle(id)} /></section>}
-    <section>{step(client ? 3 : 2, "Serviços e valores", false)}{client && <div className="mb-4"><QuoteBenefits clientId={client.id} draft={draft} onChange={setDraft} /></div>}<QuoteCalculator draft={draft} onChange={setDraft} services={services} disabled={Boolean(busy)} /></section>
+    <section>{step(client ? 3 : 2, "Serviços e valores", false)}{client && <div className="mb-4 space-y-3"><QuoteProgram clientId={client.id} vehicleId={vehicleId} draft={draft} onChange={setDraft} /><QuoteBenefits clientId={client.id} draft={draft} onChange={setDraft} /></div>}<QuoteCalculator draft={draft} onChange={setDraft} services={services} disabled={Boolean(busy)} /></section>
     <section className="space-y-4">{step(client ? 4 : 3, "Condições", false)}
       <div className="grid grid-cols-2 gap-3"><TextField label="Data do orçamento" type="date" required value={date} onChange={(e) => setDate(e.target.value)} /><TextField label="Válido até" type="date" value={validUntil} onChange={(e) => { setValidTouched(true); setValidUntil(e.target.value); }} hint={settings?.defaultValidityDays ? `Padrão: ${settings.defaultValidityDays} dias` : "Opcional"} /></div>
       <AreaField label="Condições e observações para o cliente" rows={3} maxLength={3000} value={terms} onChange={(e) => setTerms(e.target.value)} hint={settings?.quoteTerms ? "Em branco, o documento usa as condições padrão das Configurações." : "Aparece no link e no documento do orçamento."} />

@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 19 de 22. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 19 de 23. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — FOTOS DE ANTES E DEPOIS NO LINK DO CLIENTE.
 -- As fotos da OS continuam privadas. Quando você marca "Cliente vê", uma cópia vai para a pasta pública

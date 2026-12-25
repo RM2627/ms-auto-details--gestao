@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 17 de 22. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 17 de 23. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — ACOMPANHE SEU SERVIÇO E CARTÃO FIDELIDADE.
 -- Cada OS ganha um link para o cliente ver a etapa (recebido, em execução, pronto) e pagar com Pix.

@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DEFAULT_PROGRAM as S, addMonths, memberAlerts, memberStatus, timeLimitMinutes } from "../lib/program-rules.ts";
+
+const v = (date, kinds, realMinutes = null) => ({ date, kinds, realMinutes });
+const member = (plan, visits, weekday = 6) => ({ id: 1, clientId: 1, vehicleId: null, plan, weekday, time: "08:00", startDate: "2027-01-01", status: "ativo", notes: "", client: "Ana Exemplo", phone: "87900000001", vehicle: { brand: "Chevrolet", model: "Onix", plate: "ABC1D23", color: "" }, visits });
+
+test("datas", () => {
+  assert.equal(addMonths("2027-01-31", 1), "2027-02-28");
+  assert.equal(addMonths("2027-01-10", 6), "2027-07-10");
+});
+
+test("sem a Detalhada com Proteção não tem selo nem preço especial", () => {
+  const st = memberStatus(member("semanal", []), S, "2027-01-05");
+  assert.equal(st.state, "sem_entrada");
+  assert.equal(st.priceNowCents, null);
+  assert.equal(st.nextDate, "2027-01-09", "próximo sábado");
+  const a = memberAlerts(member("semanal", []), st, S, "2027-01-05");
+  assert.equal(a[0].kind, "selo");
+  assert.match(a[0].message, /R\$\s?50,00/);
+});
+
+test("semanal em dia: protegido, preço de R$ 50 e próxima lavagem no sábado", () => {
+  const m = member("semanal", [v("2027-01-02", ["entrada"]), v("2027-01-09", ["manutencao"], 45), v("2027-01-16", ["manutencao"], 50)]);
+  const st = memberStatus(m, S, "2027-01-20");
+  assert.equal(st.state, "protegido");
+  assert.equal(st.priceNowCents, 5000);
+  assert.equal(st.validUntil, "2027-01-30", "última visita + 14 dias");
+  assert.equal(st.nextDate, "2027-01-23");
+  assert.equal(st.usedThisMonth, 2);
+  assert.equal(st.avgMaintenanceMinutes, 48);
+  assert.equal(st.renewalDue, "2027-07-02");
+  assert.equal(st.renewalOpen, false);
+  const alerts = memberAlerts(m, st, S, "2027-01-22");
+  assert.deepEqual(memberAlerts(m, memberStatus(m, S, "2027-01-22"), S, "2027-01-22").map((x) => x.kind), ["lavagem"], "lembrete na véspera");
+  assert.equal(alerts.length, 1);
+});
+
+test("parou de vir: o selo vence e o preço especial some", () => {
+  const m = member("semanal", [v("2027-01-02", ["entrada"]), v("2027-01-09", ["manutencao"])]);
+  const st = memberStatus(m, S, "2027-01-25");
+  assert.equal(st.state, "vencido");
+  assert.equal(st.priceNowCents, null);
+  assert.equal(memberAlerts(m, st, S, "2027-01-25")[0].title, "Selo vencido");
+  assert.equal(memberStatus(m, S, "2027-01-21").daysLeft, 2, "aviso antes de vencer");
+  assert.equal(memberAlerts(m, memberStatus(m, S, "2027-01-21"), S, "2027-01-21").some((x) => x.title.startsWith("Selo vence")), true);
+});
+
+test("renovação: desconto só para quem não ficou mais de 30 dias sem vir", () => {
+  const visits = [v("2027-01-02", ["entrada"])];
+  for (let d = new Date("2027-01-16"); d <= new Date("2027-06-26"); d.setUTCDate(d.getUTCDate() + 14)) visits.push(v(d.toISOString().slice(0, 10), ["manutencao"]));
+  const m = member("quinzenal", visits);
+  const st = memberStatus(m, S, "2027-06-28");
+  assert.equal(st.renewalDue, "2027-07-02");
+  assert.equal(st.renewalOpen, true);
+  assert.equal(st.renewalEligible, true);
+  assert.match(memberAlerts(m, st, S, "2027-06-28").find((x) => x.kind === "renovacao").message, /R\$\s?200,00/);
+  // Um buraco de 40 dias tira o desconto.
+  const gap = member("mensal", [v("2027-01-02", ["entrada"]), v("2027-02-11", ["manutencao"]), v("2027-03-10", ["manutencao"]), v("2027-04-05", ["manutencao"]), v("2027-05-01", ["manutencao"]), v("2027-05-29", ["manutencao"]), v("2027-06-25", ["manutencao"])]);
+  const g = memberStatus(gap, S, "2027-06-28");
+  assert.equal(g.state, "protegido");
+  assert.equal(g.longestGap, 40);
+  assert.equal(g.renewalEligible, false);
+  // A renovação recomeça o ciclo.
+  const renewed = memberStatus(member("quinzenal", [...visits, v("2027-07-01", ["renovacao"])]), S, "2027-07-05");
+  assert.equal(renewed.lastCycle, "2027-07-01");
+  assert.equal(renewed.renewalDue, "2028-01-01");
+});
+
+test("sem renovar, o selo vence depois da tolerância mesmo vindo sempre", () => {
+  const visits = [v("2027-01-02", ["entrada"])];
+  for (let d = new Date("2027-01-09"); d <= new Date("2027-08-28"); d.setUTCDate(d.getUTCDate() + 7)) visits.push(v(d.toISOString().slice(0, 10), ["manutencao"]));
+  const st = memberStatus(member("semanal", visits), S, "2027-08-30");
+  assert.equal(st.validUntil, "2027-08-01", "renovação em 02/07 + 30 dias");
+  assert.equal(st.state, "vencido");
+});
+
+test("tempo da manutenção acima do limite", () => {
+  assert.equal(timeLimitMinutes(5000, 600, 3600), 73);
+  assert.equal(timeLimitMinutes(5000, 600, 0), null);
+  const m = member("semanal", [v("2027-01-02", ["entrada"]), v("2027-01-09", ["manutencao"], 80), v("2027-01-16", ["manutencao"], 90)]);
+  const st = memberStatus(m, S, "2027-01-18");
+  assert.equal(memberAlerts(m, st, S, "2027-01-18", { limitMinutes: 73 }).some((a) => a.kind === "tempo"), true);
+  assert.equal(memberAlerts(m, st, S, "2027-01-18", { limitMinutes: 100 }).some((a) => a.kind === "tempo"), false);
+});

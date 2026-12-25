@@ -7,7 +7,7 @@ import {
   Calculator, CircleDollarSign, ClipboardList, FileCheck2, FileText,
   LayoutDashboard, LoaderCircle, LogOut, MapPin, Menu, MoreHorizontal, Plus, ReceiptText, RefreshCw,
   ScanSearch, Search, Settings2, Tags, Trash2, TrendingUp, Users, Package, WalletCards, Wrench, X, type LucideIcon,
- Scale, Gauge } from "lucide-react";
+ Scale, Gauge, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -32,6 +32,7 @@ import { InstallApp, InstallMenuButton } from "@/components/install-app";
 import { ProductsView } from "@/components/products";
 import { ProfitsView } from "@/components/profits";
 import { PricingView } from "@/components/pricing";
+import { ProgramView } from "@/components/program";
 import { WorkOrderButton } from "@/components/work-orders";
 import { AppointmentCalendar } from "@/components/appointment-calendar";
 import { OperationsContext, opsGet, useOperations } from "@/components/operations-shared";
@@ -47,7 +48,7 @@ import { apiFetch } from "@/lib/api-client";
 import { signOut } from "@/lib/api-client";
 import { sitePath } from "@/lib/site-path";
 
-type View = "overview" | "agenda" | "calculator" | "balance" | "workorders" | "inspections" | "finance" | "invoices" | "settings" | "services" | "clients" | "products" | "profits" | "pricing" | ResourceName;
+type View = "overview" | "agenda" | "calculator" | "balance" | "workorders" | "inspections" | "finance" | "invoices" | "settings" | "services" | "clients" | "products" | "profits" | "pricing" | "program" | ResourceName;
 
 const emptyData: DashboardData = { incomes: [], expenses: [], appointments: [], quotes: [] };
 
@@ -57,6 +58,7 @@ const navItems: { id: View; label: string; shortLabel: string; icon: LucideIcon;
   { id: "quotes", label: "Orçamentos", shortLabel: "Orçam.", icon: FileText, mobileShortcut: true, group: "Operação" },
   { id: "calculator", label: "Calculadora", shortLabel: "Calcular", icon: Calculator, mobileShortcut: true, group: "Operação" },
   { id: "workorders", label: "Ordens de serviço", shortLabel: "OS", icon: Wrench, group: "Operação" },
+  { id: "program", label: "Carro Protegido", shortLabel: "Protegido", icon: ShieldCheck, group: "Operação" },
   { id: "inspections", label: "Vistorias", shortLabel: "Vistorias", icon: ScanSearch, group: "Operação" },
   { id: "clients", label: "Clientes e veículos", shortLabel: "Clientes", icon: Users, group: "Cadastros" },
   { id: "services", label: "Catálogo de serviços", shortLabel: "Serviços", icon: Tags, group: "Cadastros" },
@@ -410,7 +412,7 @@ export function Dashboard() {
     <main className="pb-24 lg:ml-64 lg:pb-10"><div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       {error && <div role="alert" className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"><span>{error}</span><Button size="sm" variant="outline" onClick={() => void loadData()}>Tentar novamente</Button></div>}
       {!operationsLoading && operations.products.some((p) => p.stockMilli <= p.minimumMilli) && view === "overview" && <button type="button" onClick={() => setView("products")} className="mb-5 w-full rounded-xl border border-amber-200 bg-amber-50 p-4 text-left text-sm text-amber-900">Estoque para repor: {operations.products.filter((p) => p.stockMilli <= p.minimumMilli).map((p) => p.name).join(" · ")} → Ver estoque</button>}
-      {view === "services" ? <ServiceCatalog services={services} loading={catalogLoading} error={catalogError} onReload={reloadServices} /> : view === "clients" ? (operationsLoading ? <p>Carregando clientes...</p> : <ClientsView />) : view === "products" ? (operationsLoading ? <p>Carregando estoque...</p> : <ProductsView />) : view === "profits" ? <ProfitsView /> : view === "pricing" ? <PricingView /> : view === "overview" ? <OverviewView /> : view === "agenda" ? <AgendaView onLegacyAdd={(date) => openDialog("appointments", date)} /> : view === "workorders" ? <WorkOrdersView /> : view === "inspections" ? <InspectionsView /> : view === "finance" ? <FinanceView onNewExpense={() => openDialog("expenses")} /> : view === "invoices" ? <InvoicesView /> : view === "calculator" ? <CalculatorView /> : view === "balance" ? <BalanceView /> : view === "settings" ? <SettingsView /> : loading && Object.values(data).every((items) => items.length === 0) ? <div className="grid min-h-[60vh] place-items-center"><div className="text-center"><LoaderCircle className="mx-auto size-7 animate-spin text-red-600" /><p className="mt-3 text-sm text-neutral-500">Carregando sua gestão...</p></div></div> : view === "quotes" ? <QuotesView /> : <RecordsView resource={view} data={data} onOpen={(date) => openDialog(view, date)} onChanged={loadData} onDelete={deleteRecord} />}
+      {view === "services" ? <ServiceCatalog services={services} loading={catalogLoading} error={catalogError} onReload={reloadServices} /> : view === "clients" ? (operationsLoading ? <p>Carregando clientes...</p> : <ClientsView />) : view === "products" ? (operationsLoading ? <p>Carregando estoque...</p> : <ProductsView />) : view === "profits" ? <ProfitsView /> : view === "pricing" ? <PricingView /> : view === "program" ? <ProgramView /> : view === "overview" ? <OverviewView /> : view === "agenda" ? <AgendaView onLegacyAdd={(date) => openDialog("appointments", date)} /> : view === "workorders" ? <WorkOrdersView /> : view === "inspections" ? <InspectionsView /> : view === "finance" ? <FinanceView onNewExpense={() => openDialog("expenses")} /> : view === "invoices" ? <InvoicesView /> : view === "calculator" ? <CalculatorView /> : view === "balance" ? <BalanceView /> : view === "settings" ? <SettingsView /> : loading && Object.values(data).every((items) => items.length === 0) ? <div className="grid min-h-[60vh] place-items-center"><div className="text-center"><LoaderCircle className="mx-auto size-7 animate-spin text-red-600" /><p className="mt-3 text-sm text-neutral-500">Carregando sua gestão...</p></div></div> : view === "quotes" ? <QuotesView /> : <RecordsView resource={view} data={data} onOpen={(date) => openDialog(view, date)} onChanged={loadData} onDelete={deleteRecord} />}
     </div></main>
 
     <MobileNav view={view} onNavigate={(id) => navigate(id)} onMore={() => setMobileMenu(true)} />

@@ -2,12 +2,14 @@
 /* Página pública "Acompanhe seu serviço": o cliente abre pelo link que recebe no WhatsApp.
    Atualiza sozinha e, se o cliente permitir, avisa com notificação quando a etapa muda. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, BellRing, Car, Check, MessageCircle } from "lucide-react";
+import { Bell, BellRing, Car, Check, MessageCircle, ShieldCheck, ShieldOff } from "lucide-react";
 import { PixCode } from "@/components/pix";
 import { pixPayload } from "@/lib/pix";
 import { rpc, camelize } from "@/lib/api-client";
 import { sitePath } from "@/lib/site-path";
 import { publicStepIndex, publicSteps } from "@/lib/tracking-rules";
+import { PLAN_LABEL, dateLabel, memberStatus, planPrice, type ProgramPlan, type ProgramVisit } from "@/lib/program-rules";
+import { parseProgramSettings, todayISO } from "@/lib/program";
 
 const money = (v: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v / 100);
 const when = (iso?: string | null) => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
@@ -20,6 +22,31 @@ type PublicWorkOrder = {
   pix: { key: string; name: string; city: string; amountCents: number } | null;
   photos?: { stage: "before" | "after"; key: string }[];
 };
+
+type PublicProgram = { plan: ProgramPlan; weekday: number; time: string; visits: ProgramVisit[]; settings: Record<string, unknown> };
+
+/** Selo do Programa Carro Protegido, para quem participa. */
+function ProtectedSeal({ program }: { program: PublicProgram }) {
+  const settings = parseProgramSettings(program.settings);
+  const st = memberStatus({ plan: program.plan, weekday: program.weekday, visits: program.visits.map((v) => ({ ...v, realMinutes: null })) }, settings, todayISO());
+  if (st.state === "sem_entrada") return null;
+  const ok = st.state === "protegido";
+  const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return <section className={`rounded-2xl p-4 ${ok ? "bg-neutral-950 text-white" : "border border-red-200 bg-red-50 text-red-900"}`}>
+    <div className="flex items-center gap-3">
+      <span className={`grid size-10 shrink-0 place-items-center rounded-full ${ok ? "bg-red-600" : "bg-red-100"}`}>{ok ? <ShieldCheck className="size-5" /> : <ShieldOff className="size-5" />}</span>
+      <div><p className="font-bold">{ok ? "Carro protegido MS" : "Proteção vencida"}</p>
+        <p className={`text-sm ${ok ? "text-neutral-300" : ""}`}>{ok ? `Plano ${PLAN_LABEL[program.plan].toLowerCase()} · válido até ${dateLabel(st.validUntil!)}` : "Agende uma Detalhada com Proteção para voltar ao preço do plano."}</p></div>
+    </div>
+    {ok && <dl className="mt-3 grid grid-cols-2 gap-y-1 text-sm">
+      <dt className="text-neutral-400">Próxima lavagem</dt><dd className="text-right">{dateLabel(st.nextDate)}, {program.time}</dd>
+      <dt className="text-neutral-400">Lavagens neste mês</dt><dd className="text-right">{st.usedThisMonth}</dd>
+      <dt className="text-neutral-400">Sua lavagem sai por</dt><dd className="text-right font-semibold">{brl(planPrice(program.plan, settings))}</dd>
+      {st.renewalDue && <><dt className="text-neutral-400">Renovação</dt><dd className="text-right">{st.renewalDue.slice(8, 10)}/{st.renewalDue.slice(5, 7)}{st.renewalEligible ? ` · ${brl(settings.renewalCents)}` : ""}</dd></>}
+    </dl>}
+    {ok && <p className="mt-2 text-xs text-neutral-400">A lavagem não acumula: se faltar no dia, vale a da próxima vez. Para manter a proteção, evite lavar com detergente ou em lava-rápido com escovas.</p>}
+  </section>;
+}
 
 const photoUrl = (key: string) => `${(process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "")}/storage/v1/object/public/os-cliente/${key}`;
 
@@ -69,6 +96,7 @@ export default function TrackingPage() {
   const [data, setData] = useState<PublicWorkOrder | null>(null), [error, setError] = useState("");
   const [alerts, setAlerts] = useState<NotificationPermission | "indisponivel">("default");
   const last = useRef<string | null>(null), token = useRef("");
+  const [program, setProgram] = useState<PublicProgram | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -80,6 +108,7 @@ export default function TrackingPage() {
       }
       last.current = result.status;
       setData(result); setError("");
+      rpc("ms_public_program", { p_token: token.current }, false).then((p) => setProgram(p ? camelize(p) as PublicProgram : null), () => undefined);
       document.title = `${headline[result.status]?.title ?? "Seu serviço"} — ${result.company?.tradeName || "MS AUTO DETAILS"}`;
     } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível carregar."); }
   }, []);
@@ -133,6 +162,7 @@ export default function TrackingPage() {
           {data.paid && <p className="font-medium text-emerald-700"><Check className="mr-1 inline size-4" />Pagamento recebido. Obrigado!</p>}
         </section>
 
+        {program && <ProtectedSeal program={program} />}
         {data.photos && data.photos.length > 0 && <BeforeAfter photos={data.photos} />}
 
         {pixCode && <section className={`rounded-2xl border p-5 ${ready ? "border-emerald-300 bg-emerald-50" : "border-neutral-200"}`}>

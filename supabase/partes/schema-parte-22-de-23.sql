@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 22 de 22. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 22 de 23. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — PRECIFICAÇÃO PELO TEMPO E PELA MÃO DE OBRA ("Minha hora de trabalho").
 -- Guarda quanto vale a hora, o tempo e o custo de produto de cada serviço e entrega os serviços feitos
