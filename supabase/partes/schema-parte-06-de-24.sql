@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 6 de 23. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 6 de 24. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 create or replace function ms_ensure_receivable(p_quote bigint) returns bigint language plpgsql security definer set search_path=public,pg_temp as $$
 declare iid bigint;

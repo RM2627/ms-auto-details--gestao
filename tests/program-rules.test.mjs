@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_PROGRAM as S, addMonths, memberAlerts, memberStatus, timeLimitMinutes } from "../lib/program-rules.ts";
+import { DEFAULT_PROGRAM as S, addMonths, memberAlerts, memberStatus, monthPrice, timeLimitMinutes } from "../lib/program-rules.ts";
 
 const v = (date, kinds, realMinutes = null) => ({ date, kinds, realMinutes });
 const member = (plan, visits, weekday = 6) => ({ id: 1, clientId: 1, vehicleId: null, plan, weekday, time: "08:00", startDate: "2027-01-01", status: "ativo", notes: "", client: "Ana Exemplo", phone: "87900000001", vehicle: { brand: "Chevrolet", model: "Onix", plate: "ABC1D23", color: "" }, visits });
 
-test("datas", () => {
+test("datas e preço do mês", () => {
+  assert.equal(monthPrice("semanal", S), 20000);
+  assert.equal(monthPrice("quinzenal", S), 12000);
   assert.equal(addMonths("2027-01-31", 1), "2027-02-28");
   assert.equal(addMonths("2027-01-10", 6), "2027-07-10");
 });
@@ -17,14 +19,16 @@ test("sem a Detalhada com Proteção não tem selo nem preço especial", () => {
   assert.equal(st.nextDate, "2027-01-09", "próximo sábado");
   const a = memberAlerts(member("semanal", []), st, S, "2027-01-05");
   assert.equal(a[0].kind, "selo");
-  assert.match(a[0].message, /R\$\s?50,00/);
+  assert.match(a[0].message, /R\$\s?55,00/);
+  assert.match(a[0].message, /R\$\s?50,00 deixando o mês pago/);
 });
 
 test("semanal em dia: protegido, preço de R$ 50 e próxima lavagem no sábado", () => {
   const m = member("semanal", [v("2027-01-02", ["entrada"]), v("2027-01-09", ["manutencao"], 45), v("2027-01-16", ["manutencao"], 50)]);
   const st = memberStatus(m, S, "2027-01-20");
   assert.equal(st.state, "protegido");
-  assert.equal(st.priceNowCents, 5000);
+  assert.equal(st.priceNowCents, 5500, "a cada lavagem");
+  assert.equal(memberStatus({ ...m, payment: "mensal" }, S, "2027-01-20").priceNowCents, 5000, "com o mês pago");
   assert.equal(st.validUntil, "2027-01-30", "última visita + 14 dias");
   assert.equal(st.nextDate, "2027-01-23");
   assert.equal(st.usedThisMonth, 2);
@@ -82,4 +86,20 @@ test("tempo da manutenção acima do limite", () => {
   const st = memberStatus(m, S, "2027-01-18");
   assert.equal(memberAlerts(m, st, S, "2027-01-18", { limitMinutes: 73 }).some((a) => a.kind === "tempo"), true);
   assert.equal(memberAlerts(m, st, S, "2027-01-18", { limitMinutes: 100 }).some((a) => a.kind === "tempo"), false);
+});
+
+test("mês pago adiantado", () => {
+  const visits = [v("2027-01-02", ["entrada"]), v("2027-01-09", ["manutencao"]), v("2027-01-16", ["manutencao"])];
+  const base = { ...member("semanal", visits), payment: "mensal" };
+  let st = memberStatus(base, S, "2027-01-20");
+  assert.equal(st.monthCharge, null);
+  assert.equal(st.prepaidLeft, 0);
+  assert.equal(memberAlerts(base, st, S, "2027-01-20").find((a) => a.kind === "mes").title, "Mês de janeiro ainda não lançado");
+  const paid = { ...base, charges: [{ month: "2027-01", washes: 4, amountCents: 20000, status: "recebido" }] };
+  st = memberStatus(paid, S, "2027-01-20");
+  assert.equal(st.prepaidLeft, 2);
+  assert.equal(memberAlerts(paid, st, S, "2027-01-20").some((a) => a.kind === "mes"), false);
+  const pending = { ...base, charges: [{ month: "2027-01", washes: 4, amountCents: 20000, status: "pendente" }] };
+  assert.match(memberAlerts(pending, memberStatus(pending, S, "2027-01-20"), S, "2027-01-20").find((a) => a.kind === "mes").message, /R\$\s?200,00/);
+  assert.equal(memberStatus({ ...base, charges: [{ month: "2027-01", washes: 4, status: "cancelado" }] }, S, "2027-01-20").monthCharge, null);
 });

@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 23 de 23. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 23 de 24. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — PROGRAMA CARRO PROTEGIDO.
 -- O cliente entra pela Detalhada com Proteção e paga menos nas lavagens de manutenção (semanal, quinzenal ou mensal),

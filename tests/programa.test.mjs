@@ -15,9 +15,10 @@ test("programa Carro Protegido: configuração, participantes, visitas e selo no
   await as("authenticated", admin);
 
   const cfg = await program("config");
-  assert.equal(cfg.settings.price_semanal, 5000);
+  assert.equal(cfg.settings.price_semanal, 5500, "a cada lavagem");
+  assert.equal(cfg.settings.prepaid_semanal, 5000, "com o mês pago");
   assert.equal(cfg.settings.entry_service_id, null);
-  const base = { entryServiceId: String(entry), maintenanceServiceId: String(maint), renewalServiceId: String(renew), priceSemanal: "5000", priceQuinzenal: "6000", priceMensal: "6500", renewalCents: "20000", renewalMonths: "6", renewalGraceDays: "30", validSemanal: "14", validQuinzenal: "21", validMensal: "45", maxGapDays: "30" };
+  const base = { entryServiceId: String(entry), maintenanceServiceId: String(maint), renewalServiceId: String(renew), priceSemanal: "5500", priceQuinzenal: "6500", priceMensal: "6500", prepaidSemanal: "5000", prepaidQuinzenal: "6000", prepaidMensal: "6500", renewalCents: "20000", renewalMonths: "6", renewalGraceDays: "30", validSemanal: "14", validQuinzenal: "21", validMensal: "45", maxGapDays: "30" };
   await assert.rejects(program("settings_save", { ...base, renewalServiceId: String(maint) }), /diferente/);
   await assert.rejects(program("settings_save", { ...base, entryServiceId: "999999" }), /três serviços/);
   await program("settings_save", base);
@@ -62,7 +63,35 @@ test("programa Carro Protegido: configuração, participantes, visitas e selo no
   assert.equal(members[0].visits[1].real_minutes, 45);
   const client = await program("client", { clientId });
   assert.equal(client.members.length, 1);
-  assert.equal(client.settings.price_semanal, 5000);
+  assert.equal(client.settings.price_semanal, 5500);
+  assert.equal(client.members[0].payment, "avulso");
+  assert.deepEqual(client.members[0].charges, []);
+
+  // Mês pago adiantado: só para quem escolheu pagar o mês.
+  await assert.rejects(program("charge", { id: m.id }), /cada lavagem/);
+  await assert.rejects(program("member_save", { id: m.id, vehicleId: carId, plan: "semanal", payment: "anual", weekday: "6", time: "08:00" }), /forma de pagamento/);
+  await program("member_save", { id: m.id, vehicleId: carId, plan: "semanal", payment: "mensal", weekday: "6", time: "08:00" });
+  const ch = await program("charge", { id: m.id });
+  assert.equal(ch.amount_cents, 20000);
+  assert.equal(ch.washes, 4);
+  await assert.rejects(program("charge", { id: m.id }), /já foi lançado/);
+  await assert.rejects(program("charge", { id: m.id, month: "2020-01" }), /fora do período/);
+  await db.exec("reset role");
+  const inc = (await db.query("select status, amount_cents, service, client_id from incomes where id=$1", [ch.income_id])).rows[0];
+  assert.equal(inc.status, "pendente");
+  assert.equal(inc.amount_cents, 20000);
+  assert.match(inc.service, /Carro Protegido: plano semanal/);
+  assert.equal(Number(inc.client_id), clientId);
+  await as("authenticated", admin);
+  let mine = (await program("client", { clientId })).members[0];
+  assert.equal(mine.charges.length, 1);
+  assert.equal(mine.charges[0].status, "pendente");
+  await assert.rejects(program("charge_paid", { id: m.id, method: "cheque" }), /forma de pagamento/);
+  await program("charge_paid", { id: m.id, method: "pix" });
+  mine = (await program("client", { clientId })).members[0];
+  assert.equal(mine.charges[0].status, "recebido");
+  await assert.rejects(program("charge_paid", { id: m.id, method: "pix" }), /Não há cobrança/);
+  await program("member_save", { id: m.id, vehicleId: carId, plan: "semanal", payment: "avulso", weekday: "6", time: "08:00" });
   assert.equal((await program("client", { clientId: otherClient })).members.length, 0);
 
   // Link de acompanhamento mostra o selo, sem dados pessoais.
@@ -74,6 +103,9 @@ test("programa Carro Protegido: configuração, participantes, visitas e selo no
   assert.equal(pub.visits.length, 2);
   assert.equal(pub.settings.entry_service_id, undefined);
   assert.equal(pub.client, undefined);
+  assert.equal(pub.charges.length, 1);
+  assert.equal(pub.charges[0].status, "recebido");
+  assert.equal(pub.charges[0].income_id, undefined);
   assert.equal(await call("ms_public_program", ["00000000-0000-0000-0000-000000000000"], ["uuid"]), null);
   await as("authenticated", admin);
 

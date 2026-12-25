@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 18 de 23. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 18 de 24. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — NUMERAÇÃO SEM BURACOS.
 -- Ao excluir um orçamento (ou a OS dele), o próximo número volta a seguir o maior que ainda existe.

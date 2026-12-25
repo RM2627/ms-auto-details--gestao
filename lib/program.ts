@@ -22,6 +22,8 @@ export function parseMember(raw: Record<string, unknown>): ProgramMember {
   return {
     ...(raw as unknown as ProgramMember),
     id: Number(raw.id), clientId: Number(raw.clientId), vehicleId: opt(raw.vehicleId), weekday: Number(raw.weekday),
+    payment: raw.payment === "mensal" ? "mensal" : "avulso",
+    charges: ((raw.charges as Record<string, unknown>[]) ?? []).map((c) => ({ month: String(c.month), washes: Number(c.washes), amountCents: opt(c.amountCents) ?? undefined, status: String(c.status), incomeId: opt(c.incomeId) })),
     visits: ((raw.visits as Record<string, unknown>[]) ?? []).map((v) => ({ date: String(v.date), kinds: (v.kinds as ProgramVisit["kinds"]) ?? [], realMinutes: opt(v.realMinutes) })),
   };
 }

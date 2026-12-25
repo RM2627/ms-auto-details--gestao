@@ -8,7 +8,7 @@ import { pixPayload } from "@/lib/pix";
 import { rpc, camelize } from "@/lib/api-client";
 import { sitePath } from "@/lib/site-path";
 import { publicStepIndex, publicSteps } from "@/lib/tracking-rules";
-import { PLAN_LABEL, dateLabel, memberStatus, planPrice, type ProgramPlan, type ProgramVisit } from "@/lib/program-rules";
+import { PLAN_LABEL, dateLabel, memberStatus, monthName, planPrice, type ProgramCharge, type ProgramPayment, type ProgramPlan, type ProgramVisit } from "@/lib/program-rules";
 import { parseProgramSettings, todayISO } from "@/lib/program";
 
 const money = (v: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v / 100);
@@ -23,12 +23,14 @@ type PublicWorkOrder = {
   photos?: { stage: "before" | "after"; key: string }[];
 };
 
-type PublicProgram = { plan: ProgramPlan; weekday: number; time: string; visits: ProgramVisit[]; settings: Record<string, unknown> };
+type PublicProgram = { plan: ProgramPlan; payment: ProgramPayment; weekday: number; time: string; visits: ProgramVisit[]; charges: ProgramCharge[]; settings: Record<string, unknown> };
 
 /** Selo do Programa Carro Protegido, para quem participa. */
 function ProtectedSeal({ program }: { program: PublicProgram }) {
   const settings = parseProgramSettings(program.settings);
-  const st = memberStatus({ plan: program.plan, weekday: program.weekday, visits: program.visits.map((v) => ({ ...v, realMinutes: null })) }, settings, todayISO());
+  const today = todayISO();
+  const st = memberStatus({ plan: program.plan, payment: program.payment, charges: program.charges, weekday: program.weekday, visits: program.visits.map((v) => ({ ...v, realMinutes: null })) }, settings, today);
+  const mName = monthName(today.slice(0, 7));
   if (st.state === "sem_entrada") return null;
   const ok = st.state === "protegido";
   const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -40,8 +42,11 @@ function ProtectedSeal({ program }: { program: PublicProgram }) {
     </div>
     {ok && <dl className="mt-3 grid grid-cols-2 gap-y-1 text-sm">
       <dt className="text-neutral-400">Próxima lavagem</dt><dd className="text-right">{dateLabel(st.nextDate)}, {program.time}</dd>
-      <dt className="text-neutral-400">Lavagens neste mês</dt><dd className="text-right">{st.usedThisMonth}</dd>
-      <dt className="text-neutral-400">Sua lavagem sai por</dt><dd className="text-right font-semibold">{brl(planPrice(program.plan, settings))}</dd>
+      {program.payment === "mensal" && st.monthCharge
+        ? <><dt className="text-neutral-400">Mês de {mName}</dt><dd className={`text-right font-semibold ${st.monthCharge.status === "recebido" ? "text-emerald-400" : "text-amber-300"}`}>{st.monthCharge.status === "recebido" ? "pago ✓" : "a pagar"}</dd>
+          <dt className="text-neutral-400">Lavagens do mês</dt><dd className="text-right">{Math.min(st.usedThisMonth, st.monthCharge.washes)} de {st.monthCharge.washes} usadas</dd></>
+        : <><dt className="text-neutral-400">Lavagens neste mês</dt><dd className="text-right">{st.usedThisMonth}</dd>
+          <dt className="text-neutral-400">Sua lavagem sai por</dt><dd className="text-right font-semibold">{brl(planPrice(program.plan, settings, program.payment))}</dd></>}
       {st.renewalDue && <><dt className="text-neutral-400">Renovação</dt><dd className="text-right">{st.renewalDue.slice(8, 10)}/{st.renewalDue.slice(5, 7)}{st.renewalEligible ? ` · ${brl(settings.renewalCents)}` : ""}</dd></>}
     </dl>}
     {ok && <p className="mt-2 text-xs text-neutral-400">A lavagem não acumula: se faltar no dia, vale a da próxima vez. Para manter a proteção, evite lavar com detergente ou em lava-rápido com escovas.</p>}
