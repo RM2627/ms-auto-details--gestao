@@ -152,3 +152,23 @@ export function memberAlerts(m: ProgramMember, st: MemberStatus, s: ProgramSetti
   }
   return out;
 }
+
+/** Quantas vezes o dia fixo ainda cai neste mês, a partir de hoje. */
+export function weekdaysLeftInMonth(weekday: number, today: string) {
+  let d = today, n = 0;
+  while (d.slice(0, 7) === today.slice(0, 7)) { if (weekdayOf(d) === weekday) n++; d = addDays(d, 1); }
+  return n;
+}
+/** Lavagens a lançar no mês: no primeiro mês, só as que ainda cabem até o fim do mês (mínimo 1). */
+export function washesToCharge(m: Pick<ProgramMember, "plan" | "weekday" | "charges" | "visits">, today: string) {
+  const full = PLAN_PER_MONTH[m.plan];
+  const first = !(m.charges ?? []).some((c) => c.status !== "cancelado");
+  if (!first) return { washes: full, full, first };
+  const visitedToday = m.visits.some((v) => v.date === today);
+  const left = weekdaysLeftInMonth(m.weekday, visitedToday ? addDays(today, 1) : today);
+  const washes = m.plan === "semanal" ? left : m.plan === "quinzenal" ? Math.ceil(left / 2) : left > 0 ? 1 : 0;
+  return { washes: Math.max(1, Math.min(full, washes)), full, first };
+}
+export function nextMonthKey(today: string) {
+  return addMonths(`${today.slice(0, 7)}-01`, 1).slice(0, 7);
+}

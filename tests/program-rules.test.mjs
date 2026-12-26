@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_PROGRAM as S, addMonths, memberAlerts, memberStatus, monthPrice, timeLimitMinutes } from "../lib/program-rules.ts";
+import { DEFAULT_PROGRAM as S, addMonths, memberAlerts, memberStatus, monthPrice, nextMonthKey, timeLimitMinutes, washesToCharge, weekdaysLeftInMonth } from "../lib/program-rules.ts";
 
 const v = (date, kinds, realMinutes = null) => ({ date, kinds, realMinutes });
 const member = (plan, visits, weekday = 6) => ({ id: 1, clientId: 1, vehicleId: null, plan, weekday, time: "08:00", startDate: "2027-01-01", status: "ativo", notes: "", client: "Ana Exemplo", phone: "87900000001", vehicle: { brand: "Chevrolet", model: "Onix", plate: "ABC1D23", color: "" }, visits });
@@ -109,4 +109,15 @@ test("próxima lavagem: lavou fora do dia fixo, conta para aquela semana", () =>
   assert.equal(fri.nextDate, "2027-01-02", "lavou na sexta: o sábado seguinte não conta");
   const wed = memberStatus(member("semanal", [v("2026-12-19", ["entrada"]), v("2026-12-23", ["manutencao"])]), S, "2026-12-24");
   assert.equal(wed.nextDate, "2026-12-26", "lavou na quarta: mantém o sábado");
+});
+
+test("primeiro mês proporcional", () => {
+  // Dezembro de 2026: sábados 05, 12, 19 e 26.
+  assert.equal(weekdaysLeftInMonth(6, "2026-12-10"), 3);
+  const m = (plan, extra = {}) => ({ ...member(plan, [v("2026-12-10", ["entrada"])]), payment: "mensal", ...extra });
+  assert.deepEqual(washesToCharge(m("semanal"), "2026-12-10"), { washes: 3, full: 4, first: true });
+  assert.equal(washesToCharge(m("quinzenal"), "2026-12-10").washes, 2);
+  assert.equal(washesToCharge(m("semanal"), "2026-12-27").washes, 1, "mínimo 1");
+  assert.equal(washesToCharge(m("semanal", { charges: [{ month: "2026-11", washes: 2, status: "recebido" }] }), "2026-12-10").washes, 4, "depois do primeiro, mês cheio");
+  assert.equal(nextMonthKey("2026-12-26"), "2027-01");
 });

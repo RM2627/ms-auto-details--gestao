@@ -2533,6 +2533,8 @@ begin
   if v_month<date_trunc('month',current_date)::date-interval '1 month' or v_month>date_trunc('month',current_date)::date+interval '2 months' then raise exception 'Mês fora do período.';end if;
   if exists(select 1 from program_charges where member_id=m.id and month=v_month) then raise exception 'O mês já foi lançado.';end if;
   v_n=case m.plan when 'semanal' then 4 when 'quinzenal' then 2 else 1 end;
+  -- Primeiro mês (ou mês já começado): pode lançar só as lavagens que faltam.
+  if coalesce(p_data->>'washes','')<>'' then v_n=ms_program_int(p_data->>'washes',1,v_n,'a quantidade de lavagens do mês'); end if;
   select coalesce((program->>('prepaid_'||m.plan))::integer,(program->>('price_'||m.plan))::integer) into v_price from sales_settings where id=1;
   insert into incomes(client_id,date,client,service,amount_cents,payment_method,status,notes)
   select m.client_id,greatest(v_month,current_date),c.name,'Carro Protegido: plano '||m.plan||' ('||to_char(v_month,'MM/YYYY')||')',v_price*v_n,'pix','pendente',

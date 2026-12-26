@@ -13,7 +13,7 @@ import { brl, plateLabel, whatsappLink } from "@/lib/gestao";
 import { parseMoneyInput, type QuoteDraft, type QuoteItemDraft } from "@/lib/quote-calculator";
 import { hourCostCents } from "@/lib/pricing";
 import {
-  PLAN_LABEL, PLAN_PER_MONTH, WEEKDAYS, dateLabel, monthName, monthPrice, loadClientProgram, loadMembers, loadProgramSettings, memberAlerts, memberStatus, planPrice, programCall,
+  PLAN_LABEL, PLAN_PER_MONTH, WEEKDAYS, dateLabel, monthName, monthPrice, nextMonthKey, washesToCharge, loadClientProgram, loadMembers, loadProgramSettings, memberAlerts, memberStatus, planPrice, programCall,
   timeLimitMinutes, todayISO, type MemberStatus, type ProgramMember, type ProgramPayment, type ProgramPlan, type ProgramSettings,
 } from "@/lib/program";
 
@@ -112,24 +112,42 @@ function MemberCard({ m, settings, today, limit, onChanged }: { m: ProgramMember
 /* ------------------------------ Mês pago adiantado ------------------------------ */
 function MonthBox({ m, st, settings, today, onChanged }: { m: ProgramMember; st: MemberStatus; settings: ProgramSettings; today: string; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
-  const month = today.slice(0, 7), name = monthName(month);
+  const plan = washesToCharge(m, today);
+  const [washes, setWashes] = useState(plan.washes);
+  const month = today.slice(0, 7), name = monthName(month), Name = name[0].toUpperCase() + name.slice(1);
+  const next = nextMonthKey(today), nextName = monthName(next);
+  const each = planPrice(m.plan, settings, "mensal");
   const run = async (fn: () => Promise<unknown>, ok: string) => { if (busy) return; setBusy(true); try { await fn(); toast.success(ok); onChanged(); } catch (e) { toast.error(e instanceof Error ? e.message : "Não foi possível."); } finally { setBusy(false); } };
   const c = st.monthCharge;
+  const nextLaunched = (m.charges ?? []).some((x) => x.month === next && x.status !== "cancelado");
+  const nextButton = c && !nextLaunched && Number(today.slice(8, 10)) >= 20
+    ? <Button size="sm" variant="outline" className="mt-2" disabled={busy} onClick={() => run(() => programCall("charge", { id: m.id, month: next }), `Mês de ${nextName} lançado em A receber.`)}><Plus />Lançar {nextName} · {brl(monthPrice(m.plan, settings))}</Button>
+    : null;
   if (!c) return <div className="mt-3 rounded-xl border border-dashed border-neutral-300 p-3 text-sm">
     <p>Mês de <b>{name}</b> ainda não lançado.</p>
-    <Button size="sm" className="mt-2" disabled={busy} onClick={() => run(() => programCall("charge", { id: m.id, month }), `Mês de ${name} lançado em A receber.`)}><Plus />Lançar {name} · {brl(monthPrice(m.plan, settings))}</Button>
+    {plan.first && plan.washes < plan.full && <p className="mt-1 text-xs text-neutral-600">É o primeiro mês: cobre só as lavagens que ainda faltam em {name}. O mês cheio ({plan.full} lavagens) começa em {nextName}.</p>}
+    <div className="mt-2 flex items-center gap-2">
+      <span className="text-xs text-neutral-600">Lavagens</span>
+      <Button size="sm" variant="outline" className="size-8 p-0" disabled={washes <= 1} onClick={() => setWashes(washes - 1)} aria-label="Menos uma lavagem">−</Button>
+      <span className="w-6 text-center font-semibold">{washes}</span>
+      <Button size="sm" variant="outline" className="size-8 p-0" disabled={washes >= plan.full} onClick={() => setWashes(washes + 1)} aria-label="Mais uma lavagem">+</Button>
+      <span className="text-xs text-neutral-500">× {brl(each)}</span>
+    </div>
+    <Button size="sm" className="mt-2" disabled={busy} onClick={() => run(() => programCall("charge", { id: m.id, month, washes: String(washes) }), `Mês de ${name} lançado em A receber.`)}><Plus />Lançar {name} · {brl(each * washes)}</Button>
   </div>;
   const amount = c.amountCents ?? monthPrice(m.plan, settings);
   if (c.status === "recebido") return <div className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
-    <p className="flex items-center gap-1 font-semibold"><CalendarCheck className="size-4" />{name[0].toUpperCase() + name.slice(1)} pago · {brl(amount)}</p>
+    <p className="flex items-center gap-1 font-semibold"><CalendarCheck className="size-4" />{Name} pago · {brl(amount)}</p>
     <p className="mt-0.5">{Math.min(st.usedThisMonth, c.washes)} de {c.washes} {c.washes === 1 ? "lavagem usada" : "lavagens usadas"}{st.prepaidLeft > 0 ? ` · restam ${st.prepaidLeft}` : ""}</p>
+    {nextButton}
   </div>;
   return <div className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-    <p className="font-semibold">{name[0].toUpperCase() + name.slice(1)} a receber · {brl(amount)}</p>
+    <p className="font-semibold">{Name} a receber · {brl(amount)}</p>
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <PixChargeButton amountCents={amount} reference={`PROTEGIDO${m.id}`} phone={m.phone} clientName={m.client} />
-      {(["pix", "dinheiro", "cartao"] as const).map((method) => <Button key={method} size="sm" variant="outline" disabled={busy} onClick={() => run(() => programCall("charge_paid", { id: m.id, month, method }), `${name[0].toUpperCase() + name.slice(1)} recebido.`)}><Check />Recebi {method === "pix" ? "Pix" : method === "dinheiro" ? "dinheiro" : "cartão"}</Button>)}
+      {(["pix", "dinheiro", "cartao"] as const).map((method) => <Button key={method} size="sm" variant="outline" disabled={busy} onClick={() => run(() => programCall("charge_paid", { id: m.id, month, method }), `${Name} recebido.`)}><Check />Recebi {method === "pix" ? "Pix" : method === "dinheiro" ? "dinheiro" : "cartão"}</Button>)}
     </div>
+    {nextButton}
   </div>;
 }
 
