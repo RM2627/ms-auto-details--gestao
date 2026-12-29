@@ -16,6 +16,7 @@ import { useGestao } from "@/components/gestao-context";
 import { ConfirmAction, useOperations } from "@/components/operations-shared";
 import { QuoteCalculator, QuoteTotals } from "@/components/quote-calculator";
 import { QuoteShareContent } from "@/components/quote-share";
+import { VoiceQuote } from "@/components/voice-quote";
 import { PixChargeButton } from "@/components/pix";
 import { calculateQuoteDraft, draftFromCalculation, emptyQuoteDraft, type QuoteDraft } from "@/lib/quote-calculator";
 import { addDays, brl, dateBR, dateTimeBR, decisionLabel, errorMessage, hhmm, localToday, ops, plateLabel, quoteStatusLabel, read, vehicleName, type AppointmentRow, type ClientRow, type QuoteDetail } from "@/lib/gestao";
@@ -191,7 +192,7 @@ export function QuoteEditor({ quoteId, presetClientId, presetDraft, approvedFlow
   const [clientId, setClientId] = useState<number | null>(presetClientId ?? null), [vehicleId, setVehicleId] = useState<number | null>(null);
   const [draft, setDraft] = useState<QuoteDraft>(() => presetDraft ?? emptyQuoteDraft());
   const [date, setDate] = useState(localToday()), [validUntil, setValidUntil] = useState(""), [terms, setTerms] = useState(""), [notes, setNotes] = useState("");
-  const [ready, setReady] = useState(!quoteId), [busy, setBusy] = useState<"" | "send" | "approve" | "none">(""), [error, setError] = useState("");
+  const [ready, setReady] = useState(!quoteId), [busy, setBusy] = useState<"" | "send" | "approve" | "none" | "pdf">(""), [error, setError] = useState("");
   const [validTouched, setValidTouched] = useState(false);
   if (quoteId && existing.data && !ready) {
     const q = existing.data.quote;
@@ -211,19 +212,32 @@ export function QuoteEditor({ quoteId, presetClientId, presetDraft, approvedFlow
   }
   if (quoteId && !ready) return existing.error ? <ErrorBox error={existing.error} /> : <Loading />;
   if (existing.data && existing.data.quote.status !== "pendente") return <ErrorBox error="Somente orçamentos aguardando aprovação podem ser editados." />;
-  async function save(next: "send" | "approve" | "none") {
+  async function save(next: "send" | "approve" | "none" | "pdf") {
     if (busy) return;
     setBusy(next); setError("");
+    // abre a aba já no toque (o navegador bloqueia janela aberta depois de esperar o banco)
+    const tab = next === "pdf" ? window.open("", "_blank") : null;
     try {
       if (!clientId) throw new Error("Selecione ou cadastre o cliente.");
       const calculation = calculateQuoteDraft(draft);
       const { id } = await ops<{ id: number }>("quote_save", { id: quoteId, data: { clientId, vehicleId, date, validUntil, terms, notes, calculation } });
       toast.success(quoteId ? "Orçamento atualizado." : `Orçamento #${id} criado.`);
-      onSaved(id, next);
-    } catch (e) { setError(errorMessage(e)); } finally { setBusy(""); }
+      if (next === "pdf") {
+        const url = sitePath(`/documento/?tipo=orcamento&id=${id}`);
+        if (tab) tab.location.href = url; else window.open(url, "_blank");
+      }
+      onSaved(id, next === "pdf" ? "none" : next);
+    } catch (e) { tab?.close(); setError(errorMessage(e)); } finally { setBusy(""); }
   }
   const step = (n: number, title: string, done: boolean) => <h3 className="mb-3 flex items-center gap-2 font-semibold"><span className={`grid size-6 place-items-center rounded-full text-xs ${done ? "bg-emerald-600 text-white" : "bg-neutral-900 text-white"}`}>{done ? <Check className="size-3.5" /> : n}</span>{title}</h3>;
   return <div className="space-y-6">
+    {!quoteId && <VoiceQuote services={services} clients={clients} pricing={pricing ?? null} currentSize={draft.vehicleSize} hasClient={Boolean(clientId)} busy={Boolean(busy)}
+      onPdf={() => void save("pdf")}
+      onApply={({ draft: next, clientId: cid, vehicleId: vid }) => {
+        if (cid) { setClientId(cid); setVehicleId(vid); }
+        else if (vehicleId && !next.vehicleSize) next = { ...next, vehicleSize: draft.vehicleSize };
+        setDraft(next);
+      }} />}
     <section>{step(1, "Cliente", Boolean(client))}<ClientPicker value={clientId} onChange={(c, vid) => { setClientId(c?.id ?? null); pickVehicle(vid ?? (c?.vehicles.length === 1 ? c.vehicles[0].id : null), c); }} /></section>
     {client && <section>{step(2, "Veículo", Boolean(vehicleId))}<VehiclePicker client={client} value={vehicleId} onChange={(id) => pickVehicle(id)} /></section>}
     <section>{step(client ? 3 : 2, "Serviços e valores", false)}{client && <div className="mb-4 space-y-3"><QuoteProgram clientId={client.id} vehicleId={vehicleId} draft={draft} onChange={setDraft} /><QuoteBenefits clientId={client.id} draft={draft} onChange={setDraft} /></div>}<QuoteCalculator draft={draft} onChange={setDraft} services={services} disabled={Boolean(busy)} /></section>
