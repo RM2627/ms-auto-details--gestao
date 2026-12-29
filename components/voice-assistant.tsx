@@ -485,7 +485,7 @@ function Card({ icon, title, children }: { icon: ReactNode; title: string; child
 }
 
 function Confirm({ busy, label, onConfirm, onCancel }: { busy: boolean; label: string; onConfirm: () => void; onCancel: () => void }) {
-  return <div className="grid grid-cols-2 gap-2 pt-1">
+  return <div className="grid grid-cols-[1fr_auto] gap-2 pt-1">
     <Button className="min-h-11 bg-emerald-600 text-white hover:bg-emerald-700" disabled={busy} onClick={onConfirm}><Check />{busy ? "Fazendo..." : label}</Button>
     <Button variant="outline" className="min-h-11" disabled={busy} onClick={onCancel}>Voltar</Button>
   </div>;
