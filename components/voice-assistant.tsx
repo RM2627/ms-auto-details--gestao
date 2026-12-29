@@ -15,6 +15,7 @@ import { findClients, parseCommand, periodRange, pickWorkOrder, stepsTo, type Co
 import { ClientForm, VehicleForm } from "@/components/pickers";
 import { normalizeSpeech, parseVoiceQuote, voiceDraft, type VoiceQuote } from "@/lib/voice-quote-rules";
 import { calculateQuoteDraft } from "@/lib/quote-calculator";
+import { cleanPlate } from "@/lib/vehicle-rules";
 import { sitePath } from "@/lib/site-path";
 import { usePricing } from "@/components/sales";
 import { PixChargeButton } from "@/components/pix";
@@ -36,7 +37,7 @@ type Plan =
   | { kind: "os"; row: OsRow; steps: OsStep[]; to: OsStep }
   | { kind: "choose"; to: OsStep; alsoStart?: boolean; options: OsRow[]; reason: string }
   | { kind: "info"; title: string; lines: { left: string; right?: string }[]; empty?: string; go?: { view: string; label: string; params?: Record<string, string | number> } }
-  | { kind: "client"; client: ClientRow; note?: string; focus?: "whatsapp" | "telefone" }
+  | { kind: "client"; client: ClientRow; note?: string; focus?: "whatsapp" | "telefone"; carText?: string; plate?: string }
   | { kind: "clients"; list: ClientRow[]; title: string; then: "show" | "vehicle" | "contact"; carText?: string; plate?: string; whatsapp?: boolean }
   | { kind: "register_client"; who: Who; carText: string; existing: ClientRow[]; form: boolean }
   | { kind: "register_vehicle"; client: ClientRow; carText: string; plate: string }
@@ -158,9 +159,14 @@ export function VoiceAssistant() {
         const list = findClients(clients, c.who);
         const label = c.who.name || (c.who.plate ? `placa ${plateLabel(c.who.plate)}` : c.who.phone);
         const focus = c.kind === "client_contact" ? (c.whatsapp ? "whatsapp" as const : "telefone" as const) : undefined;
-        if (list.length === 1) setPlan({ kind: "client", client: list[0], focus, note: c.who.plate ? `Dono da placa ${plateLabel(c.who.plate)}.` : undefined });
+        const carText = c.kind === "client_find" ? c.carText : "";
+        if (list.length === 1) {
+          const cl = list[0];
+          const hasCar = (!c.who.plate || cl.vehicles.some((v) => cleanPlate(v.plate ?? "") === cleanPlate(c.who.plate))) && (!carText || cl.vehicles.some((v) => normalizeSpeech(`${v.brand ?? ""} ${v.model ?? ""}`).includes(normalizeSpeech(carText).split(" ")[0])));
+          setPlan({ kind: "client", client: cl, focus, note: c.who.plate && hasCar ? `Dono da placa ${plateLabel(c.who.plate)}.` : undefined, ...(hasCar ? {} : { carText, plate: c.who.plate }) });
+        }
         else if (list.length > 1) setPlan({ kind: "clients", list, title: `Achei ${list.length} clientes com “${label}”. Qual?`, then: c.kind === "client_contact" ? "contact" : "show", whatsapp: c.kind === "client_contact" && c.whatsapp });
-        else setPlan({ kind: "register_client", who: c.who, carText: "", existing: [], form: false });
+        else setPlan({ kind: "register_client", who: c.who, carText, existing: [], form: false });
         return;
       }
       if (c.kind === "client_new") {
@@ -437,8 +443,12 @@ if (plan.kind === "schedule_new") {
           <Confirm busy={busy} label={plan.action === "approve" ? "Aprovar" : "Recusar"} onConfirm={confirm} onCancel={reset} />
         </Card>}
 
+        {plan?.kind === "client" && (plan.carText || plan.plate) && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+          <span className="min-w-0 flex-1">{[plan.carText, plan.plate && `placa ${plan.plate}`].filter(Boolean).join(", ")} não está no cadastro de {plan.client.name.split(" ")[0]}.</span>
+          <Button size="sm" className="bg-neutral-950 text-white" onClick={() => setPlan({ kind: "register_vehicle", client: plan.client, carText: plan.carText ?? "", plate: plan.plate ?? "" })}><Car />Cadastrar esse carro</Button>
+        </div>}
         {plan?.kind === "client" && <ClientCard client={plan.client} note={plan.note} focus={plan.focus}
-          onGo={(view, params) => { setOpen(false); navigate(view, params); }} onAddCar={() => setPlan({ kind: "register_vehicle", client: plan.client, carText: "", plate: "" })} />}
+          onGo={(view, params) => { setOpen(false); navigate(view, params); }} onAddCar={() => setPlan({ kind: "register_vehicle", client: plan.client, carText: plan.carText ?? "", plate: plan.plate ?? "" })} />}
 
         {plan?.kind === "clients" && <Card icon={<UserRound className="size-4" />} title={plan.title}>
           <div className="grid gap-2">{plan.list.slice(0, 8).map((c) => <button key={c.id} type="button" onClick={() => setPlan(plan.then === "vehicle" ? { kind: "register_vehicle", client: c, carText: plan.carText ?? "", plate: plan.plate ?? "" } : { kind: "client", client: c, focus: plan.then === "contact" ? (plan.whatsapp ? "whatsapp" : "telefone") : undefined })}

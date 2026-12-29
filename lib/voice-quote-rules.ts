@@ -253,8 +253,9 @@ export function findPlate(tokens: string[]) {
   const tryFrom = (i: number) => {
     let acc = ""; const idx: number[] = [];
     for (let j = i; j < tokens.length && j < i + 8; j++) {
-      if (!/^[a-z0-9]{1,7}$/.test(tokens[j])) break;
-      acc += tokens[j]; idx.push(j);
+      const tk = tokens[j] === "um" || tokens[j] === "uma" ? "1" : tokens[j];
+      if (!/^[a-z0-9]{1,7}$/.test(tk)) break;
+      acc += tk; idx.push(j);
       if (acc.length === 7) return isPlate(acc) ? { plate: cleanPlate(acc), idx } : null;
       if (acc.length > 7) return null;
     }

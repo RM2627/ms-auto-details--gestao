@@ -15,7 +15,7 @@ export type Command =
   | { kind: "money"; what: "recebido" | "receber" | "despesas" | "resultado" | "pagar"; period: Period }
   | { kind: "go"; view: string; label: string; params?: Record<string, string | number> }
   | { kind: "quote"; text: string }
-  | { kind: "client_find"; who: Who }
+  | { kind: "client_find"; who: Who; carText: string }
   | { kind: "client_new"; who: Who; carText: string }
   | { kind: "vehicle_new"; who: Who; carText: string }
   | { kind: "client_contact"; who: Who; whatsapp: boolean }
@@ -126,9 +126,18 @@ export function nameFromSpeech(transcript: string): string {
   return words.length ? prettyName(words, transcript) : "";
 }
 
+/** Placa falada fora do formato ("placa 00101"): guarda do jeito que veio, para você corrigir no cadastro. */
+function plateSaid(tokens: string[]) {
+  const i = tokens.indexOf("placa");
+  if (i < 0) return "";
+  let acc = "";
+  for (let j = i + 1; j < tokens.length && acc.length < 7; j++) { if (!/^[a-z0-9]{1,7}$/.test(tokens[j]) || (acc && /^[a-z]{4,}$/.test(tokens[j]))) break; acc += tokens[j]; }
+  return acc.toUpperCase().slice(0, 8);
+}
+
 function whoOf(transcript: string): Who {
   const tokens = normalizeSpeech(transcript).split(" ").filter(Boolean);
-  return { name: nameFromSpeech(transcript), plate: findPlate(tokens).plate, phone: findPhone(tokens).phone };
+  return { name: nameFromSpeech(transcript), plate: findPlate(tokens).plate || plateSaid(tokens), phone: findPhone(tokens).phone };
 }
 
 /* ------------------------- hora, valor, forma ------------------------- */
@@ -323,8 +332,8 @@ export function parseCommand(transcript: string, today = new Date(), looksLikeQu
   // procurar cliente: "cliente Wagner", "procura o Wagner", "o Wagner tem cadastro?", "de quem é a placa ABC1234", ou só o nome
   const who = whoOf(transcript);
   const searchWords = has(/\b(cliente|procura|procurar|procure|busca|buscar|busque|acha|achar|ache|encontra|encontrar|pesquisa|pesquisar|localiza|ficha|cadastro|cadastrado|dono|de quem|quem e|placa)\b/);
-  const onlyName = who.name && who.name.split(" ").length <= 5 && tokens.filter((t) => !filler.has(t)).length <= who.name.split(" ").length + 1;
-  if ((searchWords || onlyName) && (who.name || who.plate || who.phone)) return { kind: "client_find", who };
+  const onlyName = who.name && who.name.split(" ").length <= 5 && tokens.filter((t) => !filler.has(t) && !isModelWord(t) && !isColorWord(t) && !/^\d+$/.test(t) && t !== normalizeSpeech(who.plate).toLowerCase()).length <= who.name.split(" ").length + 1;
+  if ((searchWords || onlyName || carTextFromSpeech(transcript)) && (who.name || who.plate || who.phone)) return { kind: "client_find", who, carText: carTextFromSpeech(transcript) };
   return { kind: "unknown", text: transcript };
 }
 

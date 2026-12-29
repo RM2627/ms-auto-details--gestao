@@ -70,8 +70,8 @@ test("etapas que faltam, datas e períodos", () => {
 test("procurar cliente: vários jeitos de falar", async () => {
   const { nameFromSpeech } = await import("../lib/voice-assistant-rules.ts");
   for (const t of ["cliente Wagner", "Wagner", "procura o cliente Wagner", "o Wagner tem cadastro?", "abre a ficha do Wagner", "tem algum cliente chamado Wagner", "busca o Wagner no sistema", "acha o Wagner aí"])
-    assert.deepEqual(cmd(t), { kind: "client_find", who: { name: "Wagner", plate: "", phone: "" } }, t);
-  assert.deepEqual(cmd("de quem é a placa ABC 1234"), { kind: "client_find", who: { name: "", plate: "ABC1234", phone: "" } });
+    assert.deepEqual(cmd(t), { kind: "client_find", who: { name: "Wagner", plate: "", phone: "" }, carText: "" }, t);
+  assert.deepEqual(cmd("de quem é a placa ABC 1234"), { kind: "client_find", who: { name: "", plate: "ABC1234", phone: "" }, carText: "" });
   assert.equal(cmd("procura o telefone 87 9 9999 1234").who.phone, "(87) 9 9999-1234");
   assert.equal(cmd("pesquisa a Maria das Graças").who.name, "Maria das Graças");
   assert.equal(cmd("Dona Maria").who.name, "Maria");
@@ -152,4 +152,10 @@ test("OS, orçamento, estoque, vistoria e ajuda", () => {
   assert.equal(cmd("nova vistoria do Moacir").who.name, "Moacir");
   assert.equal(cmd("o que você sabe fazer").kind, "help");
   assert.deepEqual(cmd("Iniciar OS do orçamento 05"), { kind: "start_quote", quoteId: 5 });
+});
+
+test("cliente + carro + placa falados juntos (placa fora do formato vai como foi dita)", () => {
+  assert.deepEqual(cmd("Wagner Classic vermelho  placa 00101"), { kind: "client_find", who: { name: "Wagner", plate: "00101", phone: "" }, carText: "Classic Vermelho" });
+  assert.deepEqual(cmd("Moacir Hilux"), { kind: "client_find", who: { name: "Moacir", plate: "", phone: "" }, carText: "Hilux" });
+  assert.equal(cmd("cadastra o cliente Wagner, Classic vermelho placa a b c um dois três quatro").who.plate, "ABC1234");
 });
