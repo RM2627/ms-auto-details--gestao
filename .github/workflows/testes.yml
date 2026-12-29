@@ -1,0 +1,22 @@
+name: Testes MS Auto Details
+# O site é publicado só pelo Cloudflare Pages (ms-auto-details.pages.dev).
+# Aqui só rodam os testes a cada envio, para avisar se algo quebrou.
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm test
