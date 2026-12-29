@@ -1,7 +1,7 @@
 "use client";
 /* Assistente da MS: microfone em todas as telas. Fala → entende → mostra o que vai fazer → você confirma. */
 import { useState, type ReactNode } from "react";
-import { ArrowRight, CalendarDays, Check, CircleDollarSign, FileText, Mic, Play, Square, Wand2, Wrench } from "lucide-react";
+import { ArrowRight, CalendarDays, Car, Check, CircleDollarSign, FileText, MessageCircle, Mic, Phone, Play, Plus, Square, UserPlus, UserRound, Wand2, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -10,8 +10,9 @@ import { useGestao } from "@/components/gestao-context";
 import { useSpeech } from "@/components/use-speech";
 import { TrackingNotify } from "@/components/tracking";
 import { defaultDuration, startNow } from "@/components/quotes";
-import { addDays, brl, dateBR, errorMessage, hhmm, ops, read, workOrderLabel, type AppointmentRow, type Overview, type QuoteDetail, type Report, type WorkOrderDetail, type WorkOrderRow } from "@/lib/gestao";
-import { parseCommand, periodRange, pickWorkOrder, stepsTo, type Command, type OsRow, type OsStep } from "@/lib/voice-assistant-rules";
+import { addDays, brl, dateBR, errorMessage, hhmm, ops, plateLabel, read, vehicleName, whatsappLink, workOrderLabel, type AppointmentRow, type ClientRow, type Overview, type QuoteDetail, type Report, type WorkOrderDetail, type WorkOrderRow } from "@/lib/gestao";
+import { findClients, parseCommand, periodRange, pickWorkOrder, stepsTo, type Command, type OsRow, type OsStep, type Who } from "@/lib/voice-assistant-rules";
+import { ClientForm, VehicleForm } from "@/components/pickers";
 import { parseVoiceQuote } from "@/lib/voice-quote-rules";
 
 const stepVerb: Record<OsStep, string> = { recebido: "Receber o carro", em_execucao: "Começar o serviço", concluido: "Finalizar o serviço", entregue: "Marcar como entregue" };
@@ -21,10 +22,14 @@ type Plan =
   | { kind: "os"; row: OsRow; steps: OsStep[]; to: OsStep }
   | { kind: "choose"; to: OsStep; alsoStart?: boolean; options: OsRow[]; reason: string }
   | { kind: "info"; title: string; lines: { left: string; right?: string }[]; empty?: string; go?: { view: string; label: string; params?: Record<string, string | number> } }
+  | { kind: "client"; client: ClientRow; note?: string; focus?: "whatsapp" | "telefone" }
+  | { kind: "clients"; list: ClientRow[]; title: string; then: "show" | "vehicle" | "contact"; carText?: string; plate?: string; whatsapp?: boolean }
+  | { kind: "register_client"; who: Who; carText: string; existing: ClientRow[]; form: boolean }
+  | { kind: "register_vehicle"; client: ClientRow; carText: string; plate: string }
   | { kind: "error"; text: string };
 
 export function VoiceAssistant() {
-  const { services, clients, navigate, bump } = useGestao();
+  const { services, clients, navigate, bump, reloadClients } = useGestao();
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null), [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ text: string; detail?: WorkOrderDetail; appointmentId?: number } | null>(null);
@@ -38,8 +43,29 @@ export function VoiceAssistant() {
     try {
       if (c.kind === "quote") { setOpen(false); navigate("quotes", { new: 1, fala: c.text }); return; }
       if (c.kind === "go") { setOpen(false); navigate(c.view, c.params ?? {}); toast.success(`Abrindo ${c.label}.`); return; }
-      if (c.kind === "unknown") { setPlan({ kind: "error", text: "Não entendi o pedido. Tente: “inicia a OS do orçamento 5”, “finaliza o carro do pátio”, “o que eu tenho amanhã?”, “quanto recebi hoje?” ou fale um orçamento." }); return; }
+      if (c.kind === "unknown") { setPlan({ kind: "error", text: "Não entendi o pedido. Tente: “cliente Wagner”, “cadastra o cliente João, telefone…”, “inicia a OS do orçamento 5”, “finaliza o carro do pátio”, “o que eu tenho amanhã?”, “quanto recebi hoje?” ou fale um orçamento." }); return; }
       if (c.kind === "start_quote") { setPlan(await planQuote(c.quoteId)); return; }
+      if (c.kind === "client_find" || c.kind === "client_contact") {
+        const list = findClients(clients, c.who);
+        const label = c.who.name || (c.who.plate ? `placa ${plateLabel(c.who.plate)}` : c.who.phone);
+        const focus = c.kind === "client_contact" ? (c.whatsapp ? "whatsapp" as const : "telefone" as const) : undefined;
+        if (list.length === 1) setPlan({ kind: "client", client: list[0], focus, note: c.who.plate ? `Dono da placa ${plateLabel(c.who.plate)}.` : undefined });
+        else if (list.length > 1) setPlan({ kind: "clients", list, title: `Achei ${list.length} clientes com “${label}”. Qual?`, then: c.kind === "client_contact" ? "contact" : "show", whatsapp: c.kind === "client_contact" && c.whatsapp });
+        else setPlan({ kind: "register_client", who: c.who, carText: "", existing: [], form: false });
+        return;
+      }
+      if (c.kind === "client_new") {
+        const existing = c.who.name || c.who.plate || c.who.phone ? findClients(clients, c.who) : [];
+        setPlan({ kind: "register_client", who: c.who, carText: c.carText, existing, form: existing.length === 0 });
+        return;
+      }
+      if (c.kind === "vehicle_new") {
+        const list = findClients(clients, { ...c.who, plate: "" });
+        if (list.length === 1) setPlan({ kind: "register_vehicle", client: list[0], carText: c.carText, plate: c.who.plate });
+        else if (list.length > 1) setPlan({ kind: "clients", list, title: `Qual ${c.who.name}?`, then: "vehicle", carText: c.carText, plate: c.who.plate });
+        else setPlan({ kind: "register_client", who: c.who, carText: c.carText, existing: [], form: false });
+        return;
+      }
       if (c.kind === "os_step") {
         const rows = await read<WorkOrderRow[]>("work_orders", { all: "" });
         const pick = pickWorkOrder(rows, c.to, c.target);
@@ -128,7 +154,7 @@ export function VoiceAssistant() {
           {speech.listening ? <><Square className="fill-current" />Pronto</> : <><Mic />Tocar e falar</>}
         </Button> : <p className="rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900">Este navegador não tem reconhecimento de voz. Use o microfone do teclado na caixa abaixo.</p>}
         <Textarea rows={2} value={speech.shown} onChange={(e) => speech.setText(e.target.value)} readOnly={speech.listening} aria-label="O que você pediu" className="bg-white"
-          placeholder="Ex.: inicia a OS do orçamento 5 · finaliza o carro do pátio · o que eu tenho amanhã?" />
+          placeholder="Ex.: cliente Wagner · cadastra o cliente João, telefone… · inicia a OS do orçamento 5 · finaliza o carro do pátio · o que eu tenho amanhã?" />
         {!speech.listening && speech.text.trim() && !plan && !done && <Button type="button" variant="outline" size="sm" onClick={() => void understand(speech.text)}><Wand2 />Fazer este pedido</Button>}
 
         {plan?.kind === "error" && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{plan.text}</p>}
@@ -160,6 +186,33 @@ export function VoiceAssistant() {
           {plan.go && <Button variant="outline" size="sm" onClick={() => { setOpen(false); navigate(plan.go!.view, plan.go!.params ?? {}); }}>{plan.go.label}</Button>}
         </Card>}
 
+        {plan?.kind === "client" && <ClientCard client={plan.client} note={plan.note} focus={plan.focus}
+          onGo={(view, params) => { setOpen(false); navigate(view, params); }} onAddCar={() => setPlan({ kind: "register_vehicle", client: plan.client, carText: "", plate: "" })} />}
+
+        {plan?.kind === "clients" && <Card icon={<UserRound className="size-4" />} title={plan.title}>
+          <div className="grid gap-2">{plan.list.slice(0, 8).map((c) => <button key={c.id} type="button" onClick={() => setPlan(plan.then === "vehicle" ? { kind: "register_vehicle", client: c, carText: plan.carText ?? "", plate: plan.plate ?? "" } : { kind: "client", client: c, focus: plan.then === "contact" ? (plan.whatsapp ? "whatsapp" : "telefone") : undefined })}
+            className="flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-white p-3 text-left hover:border-neutral-300">
+            <span className="min-w-0"><span className="block truncate font-medium">{c.name}</span><span className="block truncate text-xs text-neutral-500">{[c.phone, c.vehicles.map((v) => [v.model, plateLabel(v.plate)].filter(Boolean).join(" ")).join(", ")].filter(Boolean).join(" · ") || "Sem telefone"}</span></span><ArrowRight className="size-4 shrink-0" /></button>)}</div>
+        </Card>}
+
+        {plan?.kind === "register_client" && !plan.form && <Card icon={<UserPlus className="size-4" />} title={plan.existing.length ? "Já existe cliente parecido" : `${plan.who.name || "Esse cliente"} não tem cadastro`}>
+          {plan.existing.length > 0 ? <>
+            <div className="grid gap-2">{plan.existing.slice(0, 5).map((c) => <button key={c.id} type="button" onClick={() => setPlan({ kind: "client", client: c })} className="rounded-xl border border-neutral-200 bg-white p-3 text-left"><span className="block font-medium">{c.name}</span><span className="block text-xs text-neutral-500">{c.phone || "Sem telefone"}</span></button>)}</div>
+            <p className="text-neutral-600">É um desses? Toque nele. Se for outra pessoa com o mesmo nome, cadastre assim mesmo.</p>
+          </> : <p className="text-neutral-600">Quer cadastrar agora?{[plan.who.phone && ` Telefone ${plan.who.phone}.`, plan.carText && ` Carro ${plan.carText}.`, plan.who.plate && ` Placa ${plateLabel(plan.who.plate)}.`].filter(Boolean).join("")}</p>}
+          <Button className="bg-neutral-950 text-white hover:bg-neutral-800" onClick={() => setPlan({ ...plan, form: true })}><UserPlus />{plan.existing.length ? "Cadastrar outro cliente" : "Cadastrar"}</Button>
+        </Card>}
+        {plan?.kind === "register_client" && plan.form && <Card icon={<UserPlus className="size-4" />} title="Novo cliente">
+          <p className="text-xs text-neutral-500">Já veio com o que você falou. Complete o que faltar.</p>
+          <ClientForm client={{ name: plan.who.name, phone: plan.who.phone }} presetCar={plan.carText} presetPlate={plan.who.plate} submitLabel="Cadastrar cliente"
+            onUseOwner={(cid) => { const c = clients.find((x) => x.id === cid); if (c) setPlan({ kind: "client", client: c }); }}
+            onSaved={async (id) => { const rows = await reloadClients(); const c = rows.find((x) => x.id === id); toast.success("Cliente cadastrado."); if (c) setPlan({ kind: "client", client: c, note: "Cadastrado agora." }); }} />
+        </Card>}
+        {plan?.kind === "register_vehicle" && <Card icon={<Car className="size-4" />} title={`Carro de ${plan.client.name}`}>
+          <VehicleForm clientId={plan.client.id} presetCar={plan.carText} presetPlate={plan.plate} onCancel={() => setPlan({ kind: "client", client: plan.client })}
+            onSaved={async () => { const rows = await reloadClients(); const c = rows.find((x) => x.id === plan.client.id); toast.success("Carro cadastrado."); setPlan({ kind: "client", client: c ?? plan.client, note: "Carro cadastrado agora." }); }} />
+        </Card>}
+
         {done && <div className="space-y-3">
           <p className="flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-900"><Check className="size-4" />{done.text}</p>
           {done.detail && <TrackingNotify detail={done.detail} />}
@@ -185,4 +238,23 @@ function Confirm({ busy, label, onConfirm, onCancel }: { busy: boolean; label: s
     <Button className="min-h-11 bg-emerald-600 text-white hover:bg-emerald-700" disabled={busy} onClick={onConfirm}><Check />{busy ? "Fazendo..." : label}</Button>
     <Button variant="outline" className="min-h-11" disabled={busy} onClick={onCancel}>Cancelar</Button>
   </div>;
+}
+
+/** Cliente achado pela fala: dados, carros e o que dá para fazer com ele. */
+function ClientCard({ client, note, focus, onGo, onAddCar }: { client: ClientRow; note?: string; focus?: "whatsapp" | "telefone"; onGo: (view: string, params?: Record<string, string | number>) => void; onAddCar: () => void }) {
+  const first = client.name.split(" ")[0];
+  const digits = client.phone.replace(/\D/g, "");
+  return <Card icon={<UserRound className="size-4" />} title={client.name}>
+    {note && <p className="text-emerald-700">{note}</p>}
+    <p className={focus ? "text-base font-semibold" : "text-neutral-700"}>{client.phone || "Sem telefone no cadastro"}</p>
+    <p className="text-neutral-600">{client.completedCount ? `${client.completedCount} serviço(s) feito(s)` : "Ainda sem serviço concluído"}{client.lastServiceDate ? ` · último em ${dateBR(client.lastServiceDate)}` : ""}</p>
+    {client.vehicles.length > 0 ? <ul className="space-y-0.5">{client.vehicles.map((v) => <li key={v.id} className="flex items-center gap-1.5 text-neutral-700"><Car className="size-3.5" />{vehicleName(v) || v.model}{v.plate ? ` · ${plateLabel(v.plate)}` : ""}</li>)}</ul> : <p className="text-neutral-500">Nenhum carro cadastrado.</p>}
+    <div className="grid grid-cols-2 gap-2 pt-1">
+      {client.phone && <Button asChild className={focus === "whatsapp" ? "bg-emerald-600 text-white hover:bg-emerald-700" : ""} variant={focus === "whatsapp" ? "default" : "outline"}><a href={whatsappLink(`Olá, ${first}! Aqui é da MS AUTO DETAILS.`, client.phone)} target="_blank" rel="noopener noreferrer"><MessageCircle />WhatsApp</a></Button>}
+      {client.phone && <Button asChild variant="outline"><a href={`tel:${digits}`}><Phone />Ligar</a></Button>}
+      <Button variant="outline" onClick={() => onGo("quotes", { new: 1, client: client.id })}><FileText />Novo orçamento</Button>
+      <Button variant="outline" onClick={() => onGo("clients", { open: client.id })}><UserRound />Abrir ficha</Button>
+      <Button variant="outline" className="col-span-2" onClick={onAddCar}><Plus />Cadastrar outro carro</Button>
+    </div>
+  </Card>;
 }

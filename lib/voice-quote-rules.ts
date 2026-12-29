@@ -437,3 +437,22 @@ export function voiceDraft(result: Pick<VoiceQuote, "items" | "size" | "discount
   if (result.travelCents) draft = { ...draft, travel: moneyText(result.travelCents) };
   return draft;
 }
+
+/** Carro falado ("Hilux prata 2020") como texto para o cadastro rápido. */
+export function carTextFromSpeech(transcript: string) {
+  const text = normalizeSpeech(transcript), tokens = text.split(" ").filter(Boolean);
+  const plate = findPlate(tokens), phone = findPhone(tokens);
+  const skip = new Set([...plate.idx, ...phone.idx]);
+  const { model } = findSize(tokens.filter((_, i) => !skip.has(i)).join(" "), tokens.filter((_, i) => !skip.has(i)));
+  const extras = carExtras(tokens, skip);
+  return model ? [model, extras.color, extras.year].filter(Boolean).join(" ") : "";
+}
+
+/** Palavras do nome com os acentos de como foram ditas ("gracas" → "Graças"). */
+export function prettyName(words: string[], original: string) {
+  const orig = new Map<string, string>();
+  for (const w of original.split(/[^\p{L}]+/u).filter(Boolean)) { const n = normalizeSpeech(w); if (!orig.has(n)) orig.set(n, w); }
+  return words.map((w) => /^(de|da|do|dos|das)$/.test(w) ? w : ((o) => o[0].toUpperCase() + o.slice(1).toLowerCase())(orig.get(w) ?? w)).join(" ");
+}
+export const isModelWord = (w: string) => modelWords.has(w);
+export const isColorWord = (w: string) => Boolean(colors[w]);

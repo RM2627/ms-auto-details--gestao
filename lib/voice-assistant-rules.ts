@@ -1,10 +1,12 @@
 /* Assistente da MS por voz: entende o pedido falado e diz o que fazer (sem banco, sem internet).
    "inicia a OS do orçamento 5", "finaliza o carro do pátio", "o que eu tenho amanhã?"... */
 import { cleanPlate } from "./vehicle-rules.ts";
-import { findPlate, normalizeSpeech } from "./voice-quote-rules.ts";
+import { carTextFromSpeech, findPhone, findPlate, isColorWord, isModelWord, normalizeSpeech, prettyName } from "./voice-quote-rules.ts";
 
 export type OsStep = "recebido" | "em_execucao" | "concluido" | "entregue";
 export type Target = { osNumber?: number; quoteId?: number; name?: string; plate?: string };
+/** Quem: nome, placa ou telefone falados. */
+export type Who = { name: string; plate: string; phone: string };
 export type Period = "hoje" | "ontem" | "semana" | "mes" | "mes_passado";
 export type Command =
   | { kind: "start_quote"; quoteId: number }
@@ -13,6 +15,10 @@ export type Command =
   | { kind: "money"; what: "recebido" | "receber" | "despesas" | "resultado" | "pagar"; period: Period }
   | { kind: "go"; view: string; label: string; params?: Record<string, string | number> }
   | { kind: "quote"; text: string }
+  | { kind: "client_find"; who: Who }
+  | { kind: "client_new"; who: Who; carText: string }
+  | { kind: "vehicle_new"; who: Who; carText: string }
+  | { kind: "client_contact"; who: Who; whatsapp: boolean }
   | { kind: "unknown"; text: string };
 
 const weekdays = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
@@ -75,6 +81,38 @@ function readTarget(text: string, tokens: string[]): Target {
   return target;
 }
 
+/* ----------------------------- clientes ----------------------------- */
+// Palavras de comando e enchimento: o que sobra é o nome ("procura o cliente Wagner" → Wagner).
+const filler = new Set(("cliente clientes procura procurar procure busca buscar busque acha achar ache encontra encontrar encontre pesquisa pesquisar pesquise " +
+  "localiza localizar abre abrir abra mostra mostrar mostre ver veja olha olhar ficha cadastro cadastros cadastra cadastrar cadastre registra registrar registre " +
+  "adiciona adicionar adicione inclui incluir inclua coloca colocar bota botar salva salvar novo nova tem existe ja ta esta sistema " +
+  "no na nos nas do da de dos das o a os as e um uma qual quem eh dono proprietario seu senhor senhora sr sra " +
+  "telefone fone numero zap whatsapp wpp contato celular liga ligar ligue chama chamar manda mandar mande envia enviar mensagem msg " +
+  "pro pra para com que por favor ai la aqui me meu minha mais outro outra carro carros veiculo veiculos moto placa ano cor dele dela deles " +
+  "chamado chamada nome se sobre dados info informacao informacoes pessoa nao sim tudo bem oi ola claude assistente agora hoje " +
+  "em execucao orcamento os servico lavagem esse essa este esta isso algum alguma alguem dona bom boa dia tarde noite obrigado obrigada valeu teste certo beleza tchau").split(" "));
+
+/** Nome falado depois de tirar comando, placa, telefone e carro (até 4 palavras, aceitando "da", "dos"...). */
+export function nameFromSpeech(transcript: string): string {
+  const text = normalizeSpeech(transcript), tokens = text.split(" ").filter(Boolean);
+  const skip = new Set([...findPlate(tokens).idx, ...findPhone(tokens).idx]);
+  let words: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const w = tokens[i];
+    const nameLike = !skip.has(i) && /^[a-z]{2,}$/.test(w) && !filler.has(w) && !isModelWord(w) && !isColorWord(w);
+    const link = /^(de|da|do|dos|das)$/.test(w) && words.length > 0 && /^[a-z]{3,}$/.test(tokens[i + 1] ?? "") && !filler.has(tokens[i + 1]) && !isModelWord(tokens[i + 1]);
+    if (nameLike || link) { words.push(w); if (words.length >= 5) break; continue; }
+    if (words.length && !/^(de|da|do|dos|das)$/.test(w)) break;
+  }
+  while (words.length && /^(de|da|do|dos|das)$/.test(words[words.length - 1])) words = words.slice(0, -1);
+  return words.length ? prettyName(words, transcript) : "";
+}
+
+function whoOf(transcript: string): Who {
+  const tokens = normalizeSpeech(transcript).split(" ").filter(Boolean);
+  return { name: nameFromSpeech(transcript), plate: findPlate(tokens).plate, phone: findPhone(tokens).phone };
+}
+
 /** Lê a fala e devolve um pedido. Quando não parece nenhum comando, é orçamento (se tiver serviço) ou "não entendi". */
 export function parseCommand(transcript: string, today = new Date(), looksLikeQuote: (text: string) => boolean = () => false): Command {
   const text = normalizeSpeech(transcript);
@@ -98,12 +136,28 @@ export function parseCommand(transcript: string, today = new Date(), looksLikeQu
   const quoteNo = text.match(/\borcamento\s*(?:numero|n|no)?\s*(\d{1,6})\b/);
   if (quoteNo && has(/\b(inicia|iniciar|inicie|comeca|comecar|comece|abre|abrir|abra|bota|botar|coloca|colocar|executa|executar|aprova|aprovar|aprovou|pode comecar|vamos comecar|da inicio)\b/)) return { kind: "start_quote", quoteId: Number(quoteNo[1]) };
 
+  // cadastrar cliente ou carro
+  const register = has(/\b(cadastra|cadastrar|cadastre|cadastro novo|novo cadastro|registra|registrar|registre|adiciona|adicionar|adicione|inclui|incluir|salva|salvar|cria|criar|coloca|colocar|bota|botar|novo cliente|nova cliente|cliente novo|cliente nova)\b/);
+  if (register && !has(/\b(orcamento|servico|despesa|gasto|execucao|executar|lavar|lavando|patio|pronto|finaliza|agenda|agendar|horario)\b/)) {
+    const who = whoOf(transcript), carText = carTextFromSpeech(transcript);
+    const newPerson = has(/\b(cliente novo|novo cliente|nova cliente|cliente nova|cadastra o cliente|cadastrar o cliente|cadastra a cliente|cadastrar a cliente|cadastra cliente|cadastrar cliente)\b/);
+    const forSomeone = /\b(carro|veiculo|moto)\s+(d[oa]|pr[oa]|para [oa])\b/.test(text) || /\b(no|ao) cadastro d[oa]\b/.test(text) || /\b(pr[oa]|para [oa]|d[oa])\s+(seu |dona )?[a-z]+\b.*$/.test(text) && Boolean(carText || who.plate) && !newPerson;
+    if (who.name && (carText || who.plate || has(/\b(carro|veiculo|moto)\b/)) && forSomeone && !newPerson) return { kind: "vehicle_new", who, carText };
+    return { kind: "client_new", who, carText };
+  }
+
+  // telefone / WhatsApp de um cliente
+  if (has(/\b(telefone|numero|zap|whatsapp|wpp|contato|celular|liga|ligar|ligue|mensagem|msg)\b/) && !has(/\d{4}/)) {
+    const who = whoOf(transcript);
+    if (who.name || who.plate) return { kind: "client_contact", who, whatsapp: has(/\b(zap|whatsapp|wpp|mensagem|msg|manda|mandar|mande|envia|enviar|chama|chamar)\b/) };
+  }
+
   // etapas da OS
   const target = readTarget(text, tokens);
   if (has(/\b(entreguei|entregue|entregar|entrega|levou|buscou|veio buscar|retirou|pegou o carro)\b/)) return { kind: "os_step", to: "entregue", target };
   if (has(/\b(finaliza|finalizar|finalize|finalizei|finalizado|termina|terminar|terminei|terminou|ficou pronto|ficou pronta|ta pronto|esta pronto|pronto|conclui|concluir|concluido|acabei|acabou)\b/)) return { kind: "os_step", to: "concluido", target };
   if (has(/\b(recebi o carro|recebi a|chegou o carro|chegou a|carro chegou|deixou o carro|recebe o carro|recebendo o carro|entrou no patio)\b/) || (has(/\brecebi\b/) && !has(/\d/))) return { kind: "os_step", to: "recebido", alsoStart: has(/\b(comecar|comecando|comecei|iniciar|ja vou|ja comecei|ja comeca)\b/), target };
-  if (has(/\b(inicia|iniciar|inicie|comeca|comecar|comecei|comece|executar|bota pra lavar|vou comecar)\b/) && (target.osNumber || target.name || target.plate)) return { kind: "os_step", to: "em_execucao", target };
+  if (has(/\b(inicia|iniciar|inicie|comeca|comecar|comecei|comece|executar|execucao|bota pra lavar|coloca pra lavar|vou comecar|ja comecei)\b/) && (target.osNumber || target.name || target.plate)) return { kind: "os_step", to: "em_execucao", target };
 
   // ir para uma tela
   if (has(/\b(abre|abrir|abra|mostra|mostrar|vai pra|vai para|ir pra|ir para|entra|entrar|ver|leva)\b/)) {
@@ -111,6 +165,12 @@ export function parseCommand(transcript: string, today = new Date(), looksLikeQu
   }
 
   if (looksLikeQuote(transcript) || has(/\borcamento\b/)) return { kind: "quote", text: transcript };
+
+  // procurar cliente: "cliente Wagner", "procura o Wagner", "o Wagner tem cadastro?", "de quem é a placa ABC1234", ou só o nome
+  const who = whoOf(transcript);
+  const searchWords = has(/\b(cliente|procura|procurar|procure|busca|buscar|busque|acha|achar|ache|encontra|encontrar|pesquisa|pesquisar|localiza|ficha|cadastro|cadastrado|dono|de quem|quem e|placa)\b/);
+  const onlyName = who.name && who.name.split(" ").length <= 5 && tokens.filter((t) => !filler.has(t)).length <= who.name.split(" ").length + 1;
+  if ((searchWords || onlyName) && (who.name || who.plate || who.phone)) return { kind: "client_find", who };
   return { kind: "unknown", text: transcript };
 }
 
@@ -164,4 +224,28 @@ export function periodRange(period: Period, today = new Date()): { start: string
   if (period === "semana") { const back = (today.getDay() + 6) % 7; return { start: d(y, m, day - back), end: d(y, m, day + 1), label: "nesta semana" }; }
   if (period === "mes_passado") return { start: d(y, m - 1, 1), end: d(y, m, 1), label: "no mês passado" };
   return { start: d(y, m, 1), end: d(y, m + 1, 1), label: "neste mês" };
+}
+
+/* --------------------------- achar o cliente --------------------------- */
+export type ClientLite = { id: number; name: string; phone: string; vehicles: { id: number; plate: string; model?: string; brand?: string }[] };
+
+/** Clientes que batem com o nome (todas as palavras; senão o primeiro nome), a placa ou o telefone. */
+export function findClients<T extends ClientLite>(clients: T[], who: Who): T[] {
+  if (who.plate) { const byPlate = clients.filter((c) => c.vehicles.some((v) => cleanPlate(v.plate ?? "") === who.plate)); if (byPlate.length || !who.name) return byPlate; }
+  if (who.phone) { const d = who.phone.replace(/\D/g, ""); const byPhone = clients.filter((c) => { const p = c.phone.replace(/\D/g, ""); return p.length >= 8 && (p.endsWith(d.slice(-8)) || d.endsWith(p.slice(-8))); }); if (byPhone.length || !who.name) return byPhone; }
+  if (!who.name) return [];
+  const words = normalizeSpeech(who.name).split(" ").filter((w) => w.length > 1 && !/^(de|da|do|dos|das)$/.test(w));
+  const nameWords = (c: ClientLite) => normalizeSpeech(c.name).split(" ");
+  const all = clients.filter((c) => words.every((w) => nameWords(c).includes(w)));
+  if (all.length) return all;
+  // "Wagner" falado, "Wágner" ou "Vagner" cadastrado: aceita uma letra de diferença no primeiro nome
+  const close = (a: string, b: string) => a === b || (Math.abs(a.length - b.length) <= 1 && a.length > 3 && editDistance(a, b) <= 1);
+  return clients.filter((c) => close(nameWords(c)[0] ?? "", words[0]) && words.slice(1).every((w) => nameWords(c).includes(w)));
+}
+
+function editDistance(a: string, b: string) {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return dp[a.length][b.length];
 }

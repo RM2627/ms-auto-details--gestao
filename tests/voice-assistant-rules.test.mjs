@@ -66,3 +66,51 @@ test("etapas que faltam, datas e períodos", () => {
   assert.deepEqual(periodRange("mes", today), { start: "2026-12-01", end: "2027-01-01", label: "neste mês" });
   assert.deepEqual(periodRange("semana", today), { start: "2026-12-28", end: "2026-12-30", label: "nesta semana" });
 });
+
+test("procurar cliente: vários jeitos de falar", async () => {
+  const { nameFromSpeech } = await import("../lib/voice-assistant-rules.ts");
+  for (const t of ["cliente Wagner", "Wagner", "procura o cliente Wagner", "o Wagner tem cadastro?", "abre a ficha do Wagner", "tem algum cliente chamado Wagner", "busca o Wagner no sistema", "acha o Wagner aí"])
+    assert.deepEqual(cmd(t), { kind: "client_find", who: { name: "Wagner", plate: "", phone: "" } }, t);
+  assert.deepEqual(cmd("de quem é a placa ABC 1234"), { kind: "client_find", who: { name: "", plate: "ABC1234", phone: "" } });
+  assert.equal(cmd("procura o telefone 87 9 9999 1234").who.phone, "(87) 9 9999-1234");
+  assert.equal(cmd("pesquisa a Maria das Graças").who.name, "Maria das Graças");
+  assert.equal(cmd("Dona Maria").who.name, "Maria");
+  assert.equal(nameFromSpeech("cadastra o seu José da Silva telefone 87 9 9999 1234"), "José da Silva");
+  assert.equal(cmd("bom dia").kind, "unknown");
+});
+
+test("cadastrar cliente e carro pela fala", () => {
+  assert.deepEqual(cmd("cadastrar cliente novo Wagner Souza telefone 87 9 9999 1234 Hilux prata placa QWE 1R23"),
+    { kind: "client_new", who: { name: "Wagner Souza", plate: "QWE1R23", phone: "(87) 9 9999-1234" }, carText: "Hilux Prata" });
+  assert.equal(cmd("novo cliente José da Silva").who.name, "José da Silva");
+  assert.equal(cmd("registra o cliente Pedro Henrique dos Santos").who.name, "Pedro Henrique dos Santos");
+  assert.equal(cmd("cadastra a Josefa telefone 87 9 9123 4567").kind, "client_new");
+  assert.deepEqual(cmd("cadastra o carro do Wagner, Onix branco placa ABC 1D23"), { kind: "vehicle_new", who: { name: "Wagner", plate: "ABC1D23", phone: "" }, carText: "Onix Branco" });
+  assert.equal(cmd("adiciona uma Strada no cadastro do Wagner").kind, "vehicle_new");
+  assert.equal(cmd("coloca uma Hilux pro Wagner").kind, "vehicle_new");
+  assert.equal(cmd("coloca o carro do Moacir em execução").kind, "os_step");
+});
+
+test("telefone e WhatsApp do cliente", () => {
+  assert.deepEqual(cmd("qual o telefone do Wagner"), { kind: "client_contact", who: { name: "Wagner", plate: "", phone: "" }, whatsapp: false });
+  assert.equal(cmd("manda mensagem pro Wagner").whatsapp, true);
+  assert.equal(cmd("chama o Wagner no zap").whatsapp, true);
+});
+
+test("achar o cliente no cadastro: nome inteiro, primeiro nome, uma letra diferente, placa e telefone", async () => {
+  const { findClients } = await import("../lib/voice-assistant-rules.ts");
+  const list = [
+    { id: 1, name: "Wágner Souza", phone: "(87) 9 9999-1234", vehicles: [{ id: 9, plate: "QWE1R23", model: "Hilux" }] },
+    { id: 2, name: "Maria das Graças", phone: "", vehicles: [] },
+    { id: 3, name: "Vagner Lima", phone: "", vehicles: [] },
+  ];
+  const ids = (who) => findClients(list, { name: "", plate: "", phone: "", ...who }).map((c) => c.id);
+  assert.deepEqual(ids({ name: "Wagner" }), [1]);
+  assert.deepEqual(ids({ name: "Wagner Souza" }), [1]);
+  assert.deepEqual(ids({ name: "Vagner" }), [3]);
+  assert.deepEqual(ids({ name: "Wagne" }), [1]);
+  assert.deepEqual(ids({ name: "Maria" }), [2]);
+  assert.deepEqual(ids({ plate: "QWE1R23" }), [1]);
+  assert.deepEqual(ids({ phone: "(87) 9 9999-1234" }), [1]);
+  assert.deepEqual(ids({ name: "Pedro" }), []);
+});
