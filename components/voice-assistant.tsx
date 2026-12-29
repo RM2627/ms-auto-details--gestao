@@ -1,7 +1,7 @@
 "use client";
 /* Assistente da MS: microfone em todas as telas. Fala → entende → mostra o que vai fazer → você confirma. */
 import { useState, type ReactNode } from "react";
-import { ArrowRight, CalendarDays, Car, Check, CircleDollarSign, FileText, MessageCircle, Mic, Phone, Play, Plus, Square, UserPlus, UserRound, Wand2, Wrench } from "lucide-react";
+import { ArrowRight, CalendarDays, Car, Check, Package, CircleDollarSign, FileText, MessageCircle, Mic, Phone, Play, Plus, Square, UserPlus, UserRound, Wand2, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -10,10 +10,24 @@ import { useGestao } from "@/components/gestao-context";
 import { useSpeech } from "@/components/use-speech";
 import { TrackingNotify } from "@/components/tracking";
 import { defaultDuration, startNow } from "@/components/quotes";
-import { addDays, brl, dateBR, errorMessage, hhmm, ops, plateLabel, read, vehicleName, whatsappLink, workOrderLabel, type AppointmentRow, type ClientRow, type Overview, type QuoteDetail, type Report, type WorkOrderDetail, type WorkOrderRow } from "@/lib/gestao";
+import { addDays, brl, dateBR, errorMessage, hhmm, localToday, ops, paymentLabels, plateLabel, read, vehicleName, whatsappLink, workOrderLabel, type AppointmentRow, type ClientRow, type Overview, type QuoteDetail, type Report, type WorkOrderDetail, type WorkOrderRow } from "@/lib/gestao";
 import { findClients, parseCommand, periodRange, pickWorkOrder, stepsTo, type Command, type OsRow, type OsStep, type Who } from "@/lib/voice-assistant-rules";
 import { ClientForm, VehicleForm } from "@/components/pickers";
-import { parseVoiceQuote } from "@/lib/voice-quote-rules";
+import { normalizeSpeech, parseVoiceQuote, voiceDraft, type VoiceQuote } from "@/lib/voice-quote-rules";
+import { calculateQuoteDraft } from "@/lib/quote-calculator";
+import { sitePath } from "@/lib/site-path";
+import { usePricing } from "@/components/sales";
+import { PixChargeButton } from "@/components/pix";
+import { opsMutate, useOperations } from "@/components/operations-shared";
+import { apiFetch } from "@/lib/api-client";
+import type { Expense, Income } from "@/lib/types";
+import type { Product } from "@/lib/operations";
+
+async function dataCall(payload: object, method: "POST" | "PATCH") {
+  const response = await apiFetch("/api/data", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+  const result = await response.json() as { error?: string };
+  if (!response.ok) throw new Error(result.error || "Não foi possível salvar.");
+}
 
 const stepVerb: Record<OsStep, string> = { recebido: "Receber o carro", em_execucao: "Começar o serviço", concluido: "Finalizar o serviço", entregue: "Marcar como entregue" };
 
@@ -26,15 +40,29 @@ type Plan =
   | { kind: "clients"; list: ClientRow[]; title: string; then: "show" | "vehicle" | "contact"; carText?: string; plate?: string; whatsapp?: boolean }
   | { kind: "register_client"; who: Who; carText: string; existing: ClientRow[]; form: boolean }
   | { kind: "register_vehicle"; client: ClientRow; carText: string; plate: string }
+  | { kind: "schedule_new"; voice: VoiceQuote; date: string; dateLabel: string; time: string; duration: string; busyDay: AppointmentRow[] }
+  | { kind: "appt"; action: "move" | "cancel" | "confirm"; row: AppointmentRow; date: string; time: string }
+  | { kind: "appts"; action: "move" | "cancel" | "confirm"; list: AppointmentRow[]; date: string; time: string; title: string }
+  | { kind: "receive"; client: { id: number | null; name: string }; incomes: Income[]; amountCents: number | null; method: string; pick: number | null }
+  | { kind: "expense"; c: Extract<Command, { kind: "expense" }> }
+  | { kind: "bill"; list: Expense[]; method: string }
+  | { kind: "pix"; amountCents: number; reference: string; phone: string; clientName: string }
+  | { kind: "note"; row: OsRow; note: string; text: string }
+  | { kind: "note_pick"; options: OsRow[]; note: string; text: string }
+  | { kind: "stock"; product: Product | null; options: Product[]; c: Extract<Command, { kind: "stock_in" }> }
+  | { kind: "quote_act"; detail: QuoteDetail; action: "approve" | "refuse" }
+  | { kind: "help" }
   | { kind: "error"; text: string };
 
 export function VoiceAssistant() {
   const { services, clients, navigate, bump, reloadClients } = useGestao();
+  const pricing = usePricing().data;
+  const { data: opsData, products } = useOperations();
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null), [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ text: string; detail?: WorkOrderDetail; appointmentId?: number } | null>(null);
   const speech = useSpeech((t) => void understand(t));
-  const looksLikeQuote = (t: string) => parseVoiceQuote(t, { services, clients, pricing: null }).items.length > 0;
+  const looksLikeQuote = (t: string) => parseVoiceQuote(t, { services, clients, pricing: pricing ?? null }).items.length > 0;
 
   async function understand(text: string) {
     if (!text.trim()) return;
@@ -45,6 +73,87 @@ export function VoiceAssistant() {
       if (c.kind === "go") { setOpen(false); navigate(c.view, c.params ?? {}); toast.success(`Abrindo ${c.label}.`); return; }
       if (c.kind === "unknown") { setPlan({ kind: "error", text: "Não entendi o pedido. Tente: “cliente Wagner”, “cadastra o cliente João, telefone…”, “inicia a OS do orçamento 5”, “finaliza o carro do pátio”, “o que eu tenho amanhã?”, “quanto recebi hoje?” ou fale um orçamento." }); return; }
       if (c.kind === "start_quote") { setPlan(await planQuote(c.quoteId)); return; }
+      if (c.kind === "help") { setPlan({ kind: "help" }); return; }
+      if (c.kind === "quote_action") {
+        if (c.action === "send") { setOpen(false); navigate("quotes", { open: c.quoteId, panel: "share" }); return; }
+        if (c.action === "open") { setOpen(false); navigate("quotes", { open: c.quoteId }); return; }
+        if (c.action === "pdf") { window.open(sitePath(`/documento/?tipo=orcamento&id=${c.quoteId}`), "_blank"); return; }
+        let detail: QuoteDetail;
+        try { detail = await read<QuoteDetail>("quote", { id: c.quoteId }); } catch { setPlan({ kind: "error", text: `Não achei o orçamento nº ${c.quoteId}.` }); return; }
+        setPlan({ kind: "quote_act", detail, action: c.action }); return;
+      }
+      if (c.kind === "inspection_new") {
+        const list = findClients(clients, c.who);
+        const cl = list.length === 1 ? list[0] : null;
+        setOpen(false); navigate("inspections", { new: 1, ...(cl ? { client: cl.id, ...(cl.vehicles.length === 1 ? { vehicle: cl.vehicles[0].id } : {}) } : {}) });
+        if (!cl && c.who.name) toast.info(list.length ? `Escolha qual ${c.who.name} na vistoria.` : `${c.who.name} não tem cadastro: cadastre na vistoria.`);
+        return;
+      }
+      if (c.kind === "schedule_new") {
+        const voice = parseVoiceQuote(c.text, { services, clients, pricing: pricing ?? null });
+        const minutes = voice.items.reduce((a, it) => a + (services.find((s) => s.id === it.serviceId)?.estimatedMinutes ?? 0), 0);
+        const busyDay = (await read<AppointmentRow[]>("calendar", { start: c.date, end: addDays(c.date, 1) })).filter((r) => r.status !== "cancelado");
+        setPlan({ kind: "schedule_new", voice, date: c.date, dateLabel: c.dateLabel, time: c.time, duration: String(Math.min(1440, Math.max(30, minutes || 60))), busyDay });
+        return;
+      }
+      if (c.kind === "schedule_move" || c.kind === "schedule_cancel" || c.kind === "schedule_confirm") {
+        const action = c.kind === "schedule_move" ? "move" as const : c.kind === "schedule_cancel" ? "cancel" as const : "confirm" as const;
+        const today = localToday();
+        const rows = (await read<AppointmentRow[]>("calendar", { start: today, end: addDays(today, 60) })).filter((r) => r.status === "agendado");
+        const people = findClients(clients, c.who);
+        let list = c.who.name || c.who.plate ? rows.filter((r) => (r.clientId && people.some((p) => p.id === r.clientId)) || (c.who.name && normalizeSpeech(r.client).includes(normalizeSpeech(c.who.name).split(" ")[0]))) : rows;
+        if (action !== "move" && c.date) list = list.filter((r) => r.date === c.date);
+        const date = c.kind === "schedule_move" ? c.date : "", time = c.kind === "schedule_move" ? c.time : "";
+        if (list.length === 1) setPlan({ kind: "appt", action, row: list[0], date: date || list[0].date, time: time || hhmm(list[0].time) });
+        else if (list.length > 1) setPlan({ kind: "appts", action, list: list.slice(0, 8), date, time, title: "Qual horário?" });
+        else setPlan({ kind: "error", text: c.who.name ? `Não achei horário marcado para ${c.who.name} daqui pra frente.` : "Não achei horário marcado. Fale o nome do cliente." });
+        return;
+      }
+      if (c.kind === "payment_in") {
+        const people = c.who.name || c.who.plate ? findClients(clients, c.who) : [];
+        const person = people.length === 1 ? people[0] : null;
+        const pending = opsData.incomes.filter((i) => i.status === "pendente" && (person ? i.clientId === person.id : c.who.name ? normalizeSpeech(i.client).includes(normalizeSpeech(c.who.name).split(" ")[0]) : true));
+        const exact = c.amountCents ? pending.filter((i) => i.amountCents - (i.paidCents ?? 0) === c.amountCents) : pending;
+        const list = exact.length ? exact : pending;
+        setPlan({ kind: "receive", client: { id: person?.id ?? null, name: person?.name ?? c.who.name }, incomes: list.slice(0, 8), amountCents: c.amountCents, method: c.method, pick: list.length === 1 ? list[0].id : null });
+        return;
+      }
+      if (c.kind === "expense") { setPlan({ kind: "expense", c }); return; }
+      if (c.kind === "bill_paid") {
+        const words = normalizeSpeech(c.description).split(" ").filter((w) => w.length > 3 && w !== "conta");
+        const open = opsData.expenses.filter((e) => e.status === "pendente");
+        const list = open.filter((e) => words.some((w) => normalizeSpeech(e.description).includes(w)));
+        setPlan(list.length || open.length ? { kind: "bill", list: (list.length ? list : open).slice(0, 8), method: c.method } : { kind: "error", text: "Não tem conta a pagar lançada." });
+        return;
+      }
+      if (c.kind === "pix") {
+        if (c.quoteId) {
+          const d = await read<QuoteDetail>("quote", { id: c.quoteId }).catch(() => null);
+          if (!d) { setPlan({ kind: "error", text: `Não achei o orçamento nº ${c.quoteId}.` }); return; }
+          setPlan({ kind: "pix", amountCents: d.quote.income?.status === "pendente" ? d.quote.income.amountCents : d.quote.amountCents, reference: `ORC${d.quote.id}`, phone: d.quote.phone, clientName: d.quote.client }); return;
+        }
+        const people = findClients(clients, c.who), person = people.length === 1 ? people[0] : null;
+        const due = person ? opsData.incomes.find((i) => i.status === "pendente" && i.clientId === person.id) : undefined;
+        const amount = c.amountCents ?? (due ? due.amountCents - (due.paidCents ?? 0) : null);
+        if (!amount) { setPlan({ kind: "error", text: "Fale o valor do Pix. Ex.: “gera um Pix de 75 pro João”." }); return; }
+        setPlan({ kind: "pix", amountCents: amount, reference: due?.quoteId ? `ORC${due.quoteId}` : `MS${Date.now().toString().slice(-6)}`, phone: person?.phone ?? "", clientName: person?.name ?? c.who.name });
+        return;
+      }
+      if (c.kind === "os_note") {
+        if (!c.text) { setPlan({ kind: "error", text: "Fale o que anotar. Ex.: “anota na OS do Moacir: risco na porta traseira”." }); return; }
+        const rows = await read<WorkOrderRow[]>("work_orders", { all: "" });
+        const pick = pickWorkOrder(rows, "concluido", c.target);
+        if (pick.row) setPlan({ kind: "note", row: pick.row, note: c.note, text: c.text });
+        else if (pick.options.length) setPlan({ kind: "note_pick", options: pick.options, note: c.note, text: c.text });
+        else setPlan({ kind: "error", text: pick.reason });
+        return;
+      }
+      if (c.kind === "stock_in") {
+        const words = normalizeSpeech(c.product).split(" ").filter((w) => w.length > 2);
+        const options = products.filter((p) => words.some((w) => normalizeSpeech(p.name).includes(w)));
+        setPlan({ kind: "stock", product: options.length === 1 ? options[0] : null, options: options.length ? options : products, c });
+        return;
+      }
       if (c.kind === "client_find" || c.kind === "client_contact") {
         const list = findClients(clients, c.who);
         const label = c.who.name || (c.who.plate ? `placa ${plateLabel(c.who.plate)}` : c.who.phone);
@@ -115,7 +224,50 @@ export function VoiceAssistant() {
     if (!plan || busy) return;
     setBusy(true);
     try {
-      if (plan.kind === "start_quote") {
+if (plan.kind === "schedule_new") {
+        const v = plan.voice, cid = v.client?.id;
+        if (!cid) throw new Error("Escolha ou cadastre o cliente antes.");
+        if (!/^\d\d:\d\d$/.test(plan.time)) throw new Error("Escolha o horário.");
+        const calculation = calculateQuoteDraft(voiceDraft(v, services, pricing ?? null));
+        const { id } = await ops<{ id: number }>("quote_save", { data: { clientId: cid, vehicleId: v.vehicleId, date: localToday(), validUntil: "", terms: "", notes: "Agendado pelo assistente de voz", calculation } });
+        const r = await ops<{ appointmentId?: number; workOrderNumber?: number }>("quote_approve", { id, data: { note: "Agendado pelo assistente de voz", schedule: { date: plan.date, time: plan.time, durationMinutes: plan.duration, location: "" }, openWorkOrder: true, responsible: "" } });
+        bump(); setDone({ text: `Agendado: ${v.client?.name}, ${dateBR(plan.date)} às ${plan.time}.${r.workOrderNumber ? ` OS nº ${r.workOrderNumber}.` : ""}`, appointmentId: r.appointmentId }); setPlan(null);
+      } else if (plan.kind === "appt") {
+        const r = plan.row;
+        if (plan.action === "move") await ops("appointment_reschedule", { id: r.id, data: { date: plan.date, time: plan.time, durationMinutes: String(r.durationMinutes), location: r.location } });
+        else if (plan.action === "confirm") await ops("appointment_confirm", { id: r.id });
+        else { if (!r.workOrderNumber) await ops("work_order_open", { id: r.id }); await ops("work_order_status", { id: r.id, data: { status: "cancelado", note: "Cancelado pelo assistente de voz", force: true } }); }
+        bump(); setDone({ text: plan.action === "move" ? `${r.client}: remarcado para ${dateBR(plan.date)} às ${plan.time}.` : plan.action === "confirm" ? `${r.client}: horário de ${dateBR(r.date)} às ${hhmm(r.time)} confirmado.` : `${r.client}: horário de ${dateBR(r.date)} às ${hhmm(r.time)} cancelado.` }); setPlan(null);
+      } else if (plan.kind === "receive") {
+        if (plan.pick) {
+          const inc = plan.incomes.find((i) => i.id === plan.pick)!;
+          await dataCall({ resource: "incomes", id: inc.id, status: "recebido", data: { date: localToday(), paymentMethod: plan.method } }, "PATCH");
+          bump(); setDone({ text: `Recebido: ${brl(inc.amountCents)} de ${inc.client} (${paymentLabels[plan.method] ?? plan.method}).` });
+        } else {
+          if (!plan.amountCents) throw new Error("Fale o valor recebido.");
+          await dataCall({ resource: "incomes", data: { date: localToday(), client: plan.client.name || "Cliente", clientId: plan.client.id ? String(plan.client.id) : "", service: "Recebimento avulso", amountCents: plan.amountCents, paymentMethod: plan.method, status: "recebido", notes: "Lançado pelo assistente de voz" } }, "POST");
+          bump(); setDone({ text: `Ganho avulso lançado: ${brl(plan.amountCents)}${plan.client.name ? ` de ${plan.client.name}` : ""}.` });
+        }
+        setPlan(null);
+      } else if (plan.kind === "expense") {
+        const e = plan.c;
+        await dataCall({ resource: "expenses", data: { date: e.date, description: e.description, category: e.category, amountCents: e.amountCents, paymentMethod: e.method, status: e.pending ? "pendente" : "pago", supplier: "", notes: "Lançado pelo assistente de voz" } }, "POST");
+        bump(); setDone({ text: e.pending ? `Conta a pagar lançada: ${e.description}, ${brl(e.amountCents)}, vence ${dateBR(e.date)}.` : `Despesa lançada: ${e.description}, ${brl(e.amountCents)} (${e.category}).` }); setPlan(null);
+      } else if (plan.kind === "note") {
+        await ops("work_order_note", { id: plan.row.appointmentId, data: { kind: plan.note, text: plan.text } });
+        bump(); setDone({ text: `Anotado na OS nº ${plan.row.number} (${plan.row.client}).`, appointmentId: plan.row.appointmentId }); setPlan(null);
+      } else if (plan.kind === "stock") {
+        const p = plan.product; if (!p) throw new Error("Escolha o produto.");
+        const c = plan.c;
+        if (c.unit !== p.unit) throw new Error(`O produto ${p.name} é controlado em ${p.unit}. Registre a entrada pela tela de estoque.`);
+        await opsMutate({ action: "stock", data: { operationId: crypto.randomUUID(), productId: p.id, quantityMilli: c.quantity * 1000, costCents: c.costCents, mode: c.costCents ? "purchase" : "opening", date: localToday(), method: c.method } });
+        bump(); setDone({ text: `Entrada no estoque: ${c.quantity.toLocaleString("pt-BR")} ${p.unit} de ${p.name}${c.costCents ? `, despesa de ${brl(c.costCents)} lançada` : ""}.` }); setPlan(null);
+      } else if (plan.kind === "quote_act") {
+        const q = plan.detail.quote;
+        await ops(plan.action === "approve" ? "quote_approve" : "quote_refuse", { id: q.id, data: { note: "Pelo assistente de voz" } });
+        bump(); setDone({ text: plan.action === "approve" ? `Orçamento nº ${q.id} (${q.client}) aprovado. Agende quando combinar o horário.` : `Orçamento nº ${q.id} (${q.client}) recusado.` }); setPlan(null);
+      }
+      else if (plan.kind === "start_quote") {
         const q = plan.detail.quote;
         let appointmentId = plan.appointmentId;
         if (plan.action === "approve" || plan.action === "schedule") {
@@ -186,6 +338,105 @@ export function VoiceAssistant() {
           {plan.go && <Button variant="outline" size="sm" onClick={() => { setOpen(false); navigate(plan.go!.view, plan.go!.params ?? {}); }}>{plan.go.label}</Button>}
         </Card>}
 
+        {plan?.kind === "help" && <Card icon={<Wand2 className="size-4" />} title="O que você pode pedir">
+          <ul className="list-disc space-y-1 pl-4 text-neutral-700">
+            <li><b>Cliente:</b> “cliente Wagner”, “cadastra o cliente João, telefone…”, “cadastra o carro do Wagner, Onix placa…”, “manda mensagem pro Wagner”</li>
+            <li><b>Orçamento:</b> fale cliente, carro e serviços · “manda o orçamento 12”, “PDF do orçamento 12”, “aprova/recusa o orçamento 12”</li>
+            <li><b>OS:</b> “inicia a OS do orçamento 12”, “recebi o carro do João”, “finaliza o carro do pátio”, “entreguei o carro da Maria”, “anota na OS do Moacir: …”</li>
+            <li><b>Agenda:</b> “agenda o Moacir amanhã às 8 pra lavagem completa”, “remarca o Moacir pra sexta às 14”, “cancela/confirma o horário do Wagner”, “o que eu tenho amanhã?”</li>
+            <li><b>Dinheiro:</b> “recebi 80 do João no Pix”, “gastei 45 de shampoo”, “conta de água de 90 vence dia 10”, “paguei a conta de água”, “gera um Pix de 75 pro João”, “quanto recebi hoje?”</li>
+            <li><b>Estoque e vistoria:</b> “chegou 5 litros de shampoo, paguei 80”, “nova vistoria do Moacir”</li>
+            <li><b>Telas:</b> “abre o financeiro”, “abre a precificação”, “mostra os orçamentos aguardando”…</li>
+          </ul>
+        </Card>}
+
+        {plan?.kind === "schedule_new" && <Card icon={<CalendarDays className="size-4" />} title={`Agendar · ${plan.dateLabel} (${dateBR(plan.date)})`}>
+          {plan.voice.client ? <p className="font-semibold">{plan.voice.client.name}{plan.voice.vehicleModel ? ` · ${plan.voice.vehicleModel}` : ""}</p>
+            : <p className="rounded-lg bg-amber-50 p-2 text-amber-900">{plan.voice.clientOptions.length ? <>Qual cliente? {plan.voice.clientOptions.map((o) => <button key={o.id} type="button" className="ml-1 rounded-full border border-amber-300 bg-white px-2 py-0.5 text-xs" onClick={() => setPlan({ ...plan, voice: { ...plan.voice, client: o, clientOptions: [] } })}>{o.name}</button>)}</> : <>{plan.voice.spokenName || "Cliente"} sem cadastro. <button type="button" className="underline" onClick={() => setPlan({ kind: "register_client", who: { name: plan.voice.newClient?.name ?? plan.voice.spokenName, phone: plan.voice.newClient?.phone ?? "", plate: plan.voice.newClient?.plate ?? "" }, carText: plan.voice.newClient?.carText ?? "", existing: [], form: true })}>Cadastrar</button> e depois peça de novo.</>}</p>}
+          {plan.voice.items.length ? <ul>{plan.voice.items.map((it, i) => <li key={i} className="flex justify-between gap-2"><span>{it.name}</span><span className="tabular-nums">{it.priceCents !== null ? brl(it.priceCents) : "—"}</span></li>)}</ul> : <p className="text-amber-800">Não ouvi o serviço. Fale de novo com o serviço (ex.: “lavagem completa”).</p>}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs text-neutral-500">Horário<input type="time" className="mt-1 block h-10 w-full rounded-md border bg-white px-2 text-sm text-neutral-900" value={plan.time} onChange={(e) => setPlan({ ...plan, time: e.target.value })} /></label>
+            <label className="text-xs text-neutral-500">Duração (min)<input inputMode="numeric" className="mt-1 block h-10 w-full rounded-md border bg-white px-2 text-sm text-neutral-900" value={plan.duration} onChange={(e) => setPlan({ ...plan, duration: e.target.value })} /></label>
+          </div>
+          {plan.busyDay.length > 0 && <p className="text-xs text-neutral-500">Já marcado nesse dia: {plan.busyDay.map((r) => `${hhmm(r.time)} ${r.client}`).join(" · ")}</p>}
+          {plan.voice.items.length > 0 && plan.voice.client && <Confirm busy={busy} label="Confirmar agendamento" onConfirm={confirm} onCancel={reset} />}
+        </Card>}
+
+        {plan?.kind === "appts" && <Card icon={<CalendarDays className="size-4" />} title={plan.title}>
+          <div className="grid gap-2">{plan.list.map((r) => <button key={r.id} type="button" onClick={() => setPlan({ kind: "appt", action: plan.action, row: r, date: plan.date || r.date, time: plan.time || hhmm(r.time) })} className="rounded-xl border border-neutral-200 bg-white p-3 text-left"><span className="block font-medium">{r.client}</span><span className="block text-xs text-neutral-500">{dateBR(r.date)} às {hhmm(r.time)} · {r.service}</span></button>)}</div>
+        </Card>}
+        {plan?.kind === "appt" && <Card icon={<CalendarDays className="size-4" />} title={plan.action === "move" ? "Remarcar horário" : plan.action === "cancel" ? "Cancelar horário" : "Confirmar horário"}>
+          <p className="font-semibold">{plan.row.client}</p>
+          <p className="text-neutral-600">{plan.row.service}</p>
+          <p className="text-neutral-600">Marcado: {dateBR(plan.row.date)} às {hhmm(plan.row.time)}</p>
+          {plan.action === "move" && <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs text-neutral-500">Nova data<input type="date" className="mt-1 block h-10 w-full rounded-md border bg-white px-2 text-sm text-neutral-900" value={plan.date} onChange={(e) => setPlan({ ...plan, date: e.target.value })} /></label>
+            <label className="text-xs text-neutral-500">Novo horário<input type="time" className="mt-1 block h-10 w-full rounded-md border bg-white px-2 text-sm text-neutral-900" value={plan.time} onChange={(e) => setPlan({ ...plan, time: e.target.value })} /></label>
+          </div>}
+          {plan.action === "cancel" && <p className="text-amber-800">O horário e a OS dele são cancelados. Pagamento já recebido impede o cancelamento.</p>}
+          <Confirm busy={busy} label={plan.action === "move" ? "Remarcar" : plan.action === "cancel" ? "Cancelar horário" : "Confirmar horário"} onConfirm={confirm} onCancel={reset} />
+        </Card>}
+
+        {plan?.kind === "receive" && <Card icon={<CircleDollarSign className="size-4" />} title={`Recebimento${plan.amountCents ? ` de ${brl(plan.amountCents)}` : ""}${plan.client.name ? ` · ${plan.client.name}` : ""} (${paymentLabels[plan.method] ?? plan.method})`}>
+          {plan.incomes.length > 0 ? <>
+            <p className="text-neutral-600">{plan.incomes.length === 1 ? "Valor em aberto:" : "Qual valor em aberto ele pagou?"}</p>
+            <div className="grid gap-2">{plan.incomes.map((i) => { const left = i.amountCents - (i.paidCents ?? 0); return <button key={i.id} type="button" onClick={() => setPlan({ ...plan, pick: i.id })} className={`rounded-xl border p-3 text-left ${plan.pick === i.id ? "border-emerald-600 bg-emerald-50" : "border-neutral-200 bg-white"}`}><span className="flex justify-between gap-2 font-medium"><span className="truncate">{i.client}</span><span className="tabular-nums">{brl(left)}</span></span><span className="block truncate text-xs text-neutral-500">{dateBR(i.date)} · {i.service}</span></button>; })}</div>
+            {plan.pick && plan.amountCents && (() => { const i = plan.incomes.find((x) => x.id === plan.pick)!; const left = i.amountCents - (i.paidCents ?? 0); return left !== plan.amountCents ? <p className="rounded-lg bg-amber-50 p-2 text-amber-900">Você falou {brl(plan.amountCents)}, mas o valor em aberto é {brl(left)}. Confirmar dá baixa no valor inteiro. Pagamento parcial: registre na OS, em Extrato.</p> : null; })()}
+            {plan.pick && <Confirm busy={busy} label="Confirmar recebimento" onConfirm={confirm} onCancel={reset} />}
+            {plan.amountCents && <Button variant="ghost" size="sm" onClick={() => setPlan({ ...plan, incomes: [], pick: null })}>Não é nenhum desses: lançar como ganho avulso</Button>}
+          </> : <>
+            <p className="text-neutral-600">{plan.client.name ? `${plan.client.name} não tem valor em aberto.` : "Nenhum valor em aberto."} Lançar como <b>ganho avulso</b>{plan.amountCents ? ` de ${brl(plan.amountCents)}` : ""}?</p>
+            {plan.amountCents ? <Confirm busy={busy} label="Lançar ganho" onConfirm={confirm} onCancel={reset} /> : <p className="text-amber-800">Fale o valor. Ex.: “recebi 80 do João no Pix”.</p>}
+          </>}
+        </Card>}
+
+        {plan?.kind === "expense" && <Card icon={<CircleDollarSign className="size-4" />} title={plan.c.pending ? "Lançar conta a pagar" : "Lançar despesa"}>
+          <label className="block text-xs text-neutral-500">Descrição<input className="mt-1 block h-10 w-full rounded-md border bg-white px-2 text-sm text-neutral-900" value={plan.c.description} onChange={(e) => setPlan({ ...plan, c: { ...plan.c, description: e.target.value } })} /></label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs text-neutral-500">Categoria<select className="mt-1 block h-10 w-full rounded-md border bg-white px-2 text-sm text-neutral-900" value={plan.c.category} onChange={(e) => setPlan({ ...plan, c: { ...plan.c, category: e.target.value } })}>{["Produtos", "Equipamentos", "Combustível", "Marketing", "Manutenção", "Ajuda de custo", "Outros"].map((x) => <option key={x}>{x}</option>)}</select></label>
+            <label className="text-xs text-neutral-500">{plan.c.pending ? "Vencimento" : "Data"}<input type="date" className="mt-1 block h-10 w-full rounded-md border bg-white px-2 text-sm text-neutral-900" value={plan.c.date} onChange={(e) => setPlan({ ...plan, c: { ...plan.c, date: e.target.value } })} /></label>
+          </div>
+          <p className="text-base font-semibold">{brl(plan.c.amountCents)} {plan.c.pending ? "· a pagar" : `· pago no ${paymentLabels[plan.c.method] ?? plan.c.method}`}</p>
+          <Confirm busy={busy} label="Lançar" onConfirm={confirm} onCancel={reset} />
+        </Card>}
+
+        {plan?.kind === "bill" && <Card icon={<CircleDollarSign className="size-4" />} title="Qual conta você pagou?">
+          <div className="grid gap-2">{plan.list.map((e) => <button key={e.id} type="button" disabled={busy} onClick={async () => { setBusy(true); try { await ops("expense_pay", { id: e.id, data: { date: localToday(), paymentMethod: plan.method } }); bump(); setDone({ text: `Conta paga: ${e.description}, ${brl(e.amountCents)}.` }); setPlan(null); } catch (err) { toast.error(errorMessage(err)); } finally { setBusy(false); } }}
+            className="flex justify-between gap-2 rounded-xl border border-neutral-200 bg-white p-3 text-left"><span><span className="block font-medium">{e.description}</span><span className="block text-xs text-neutral-500">vence {dateBR(e.date)}</span></span><span className="font-semibold tabular-nums">{brl(e.amountCents)}</span></button>)}</div>
+          <p className="text-xs text-neutral-500">Tocar na conta já marca como paga hoje ({paymentLabels[plan.method] ?? plan.method}).</p>
+        </Card>}
+
+        {plan?.kind === "pix" && <Card icon={<CircleDollarSign className="size-4" />} title={`Pix de ${brl(plan.amountCents)}${plan.clientName ? ` · ${plan.clientName}` : ""}`}>
+          <PixChargeButton size="default" className="min-h-11 w-full" amountCents={plan.amountCents} reference={plan.reference} phone={plan.phone} clientName={plan.clientName} />
+        </Card>}
+
+        {plan?.kind === "note_pick" && <Card icon={<Wrench className="size-4" />} title="Em qual OS anotar?">
+          <p className="text-neutral-600">“{plan.text}”</p>
+          <div className="grid gap-2">{plan.options.map((r) => <button key={r.appointmentId} type="button" onClick={() => setPlan({ kind: "note", row: r, note: plan.note, text: plan.text })} className="rounded-xl border border-neutral-200 bg-white p-3 text-left"><span className="block font-medium">OS nº {r.number} · {r.client}</span><span className="block text-xs text-neutral-500">{[r.vehicleLabel, workOrderLabel(r.status)].filter(Boolean).join(" · ")}</span></button>)}</div>
+        </Card>}
+        {plan?.kind === "note" && <Card icon={<Wrench className="size-4" />} title={`Anotar na OS nº ${plan.row.number} · ${plan.row.client}`}>
+          <select className="h-10 w-full rounded-md border bg-white px-2" value={plan.note} onChange={(e) => setPlan({ ...plan, note: e.target.value })}><option value="observacao">Observação</option><option value="ocorrencia">Ocorrência</option><option value="reclamacao">Reclamação do cliente</option><option value="garantia">Garantia / retorno</option></select>
+          <Textarea rows={2} value={plan.text} onChange={(e) => setPlan({ ...plan, text: e.target.value })} className="bg-white" />
+          <Confirm busy={busy} label="Anotar" onConfirm={confirm} onCancel={reset} />
+        </Card>}
+
+        {plan?.kind === "stock" && <Card icon={<Package className="size-4" />} title={`Entrada no estoque · ${plan.c.quantity.toLocaleString("pt-BR")} ${plan.c.unit}`}>
+          {plan.product ? <p className="font-semibold">{plan.product.name}</p> : <>
+            <p className="text-neutral-600">{plan.options.length ? "Qual produto?" : "Nenhum produto cadastrado. Cadastre na tela de estoque."}</p>
+            <div className="flex flex-wrap gap-1.5">{plan.options.slice(0, 10).map((p) => <button key={p.id} type="button" onClick={() => setPlan({ ...plan, product: p })} className="rounded-full border bg-white px-2.5 py-1 text-xs">{p.name}</button>)}</div>
+          </>}
+          <p className="text-neutral-600">{plan.c.costCents ? `Compra de ${brl(plan.c.costCents)} (${paymentLabels[plan.c.method] ?? plan.c.method}) — entra também em Despesas.` : "Sem valor falado: entra como estoque, sem despesa."}</p>
+          {plan.product && plan.product.unit !== plan.c.unit && <p className="rounded-lg bg-amber-50 p-2 text-amber-900">{plan.product.name} é controlado em {plan.product.unit}, e você falou em {plan.c.unit}. Registre pela tela de estoque.</p>}
+          {plan.product && <Confirm busy={busy} label="Dar entrada" onConfirm={confirm} onCancel={reset} />}
+        </Card>}
+
+        {plan?.kind === "quote_act" && <Card icon={<FileText className="size-4" />} title={`${plan.action === "approve" ? "Aprovar" : "Recusar"} orçamento nº ${plan.detail.quote.id}`}>
+          <p className="font-semibold">{plan.detail.quote.client}</p>
+          <p className="text-neutral-600">{plan.detail.quote.service} · {brl(plan.detail.quote.amountCents)}</p>
+          {plan.action === "refuse" && <p className="text-amber-800">O valor sai de “A receber” e o horário/OS ligados são cancelados.</p>}
+          <Confirm busy={busy} label={plan.action === "approve" ? "Aprovar" : "Recusar"} onConfirm={confirm} onCancel={reset} />
+        </Card>}
+
         {plan?.kind === "client" && <ClientCard client={plan.client} note={plan.note} focus={plan.focus}
           onGo={(view, params) => { setOpen(false); navigate(view, params); }} onAddCar={() => setPlan({ kind: "register_vehicle", client: plan.client, carText: "", plate: "" })} />}
 
@@ -236,7 +487,7 @@ function Card({ icon, title, children }: { icon: ReactNode; title: string; child
 function Confirm({ busy, label, onConfirm, onCancel }: { busy: boolean; label: string; onConfirm: () => void; onCancel: () => void }) {
   return <div className="grid grid-cols-2 gap-2 pt-1">
     <Button className="min-h-11 bg-emerald-600 text-white hover:bg-emerald-700" disabled={busy} onClick={onConfirm}><Check />{busy ? "Fazendo..." : label}</Button>
-    <Button variant="outline" className="min-h-11" disabled={busy} onClick={onCancel}>Cancelar</Button>
+    <Button variant="outline" className="min-h-11" disabled={busy} onClick={onCancel}>Voltar</Button>
   </div>;
 }
 

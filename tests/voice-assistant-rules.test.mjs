@@ -114,3 +114,42 @@ test("achar o cliente no cadastro: nome inteiro, primeiro nome, uma letra difere
   assert.deepEqual(ids({ phone: "(87) 9 9999-1234" }), [1]);
   assert.deepEqual(ids({ name: "Pedro" }), []);
 });
+
+test("agenda: marcar, remarcar, cancelar e confirmar", async () => {
+  const { spokenTime } = await import("../lib/voice-assistant-rules.ts");
+  assert.deepEqual(cmd("agenda o Moacir amanhã às 8 pra lavagem completa"), { kind: "schedule_new", text: "agenda o Moacir amanhã às 8 pra lavagem completa", date: "2026-12-30", dateLabel: "amanhã", time: "08:00" });
+  assert.equal(cmd("marca o Wagner sábado 2 da tarde detalhada").time, "14:00");
+  assert.equal(cmd("marca a Maria dia 5 às 9 e meia higienização dos bancos").date, "2027-01-05");
+  assert.deepEqual(cmd("remarca o Moacir pra sexta às 14"), { kind: "schedule_move", who: { name: "Moacir", plate: "", phone: "" }, date: "2027-01-01", dateLabel: "sexta-feira", time: "14:00" });
+  assert.equal(cmd("cancela o horário do Wagner").who.name, "Wagner");
+  assert.equal(cmd("o Wagner não vem mais").kind, "schedule_cancel");
+  assert.equal(cmd("o Moacir confirmou").kind, "schedule_confirm");
+  assert.equal(spokenTime("as 8 e meia"), "08:30"); assert.equal(spokenTime("meio dia"), "12:00"); assert.equal(spokenTime("14h30"), "14:30"); assert.equal(spokenTime("as 7 da noite"), "19:00"); assert.equal(spokenTime("as 2"), "14:00");
+});
+
+test("dinheiro: recebimento, despesa, conta, Pix", () => {
+  assert.deepEqual(cmd("recebi 80 do João no pix"), { kind: "payment_in", who: { name: "João", plate: "", phone: "" }, amountCents: 8000, method: "pix" });
+  assert.deepEqual(cmd("a Maria me pagou 150 em dinheiro").method, "dinheiro");
+  assert.equal(cmd("o Moacir pagou").amountCents, null);
+  assert.equal(cmd("caiu um pix de 75 do Wagner").who.name, "Wagner");
+  assert.deepEqual(cmd("gastei 45 de shampoo"), { kind: "expense", description: "Shampoo", category: "Produtos", amountCents: 4500, method: "pix", pending: false, date: "2026-12-29" });
+  assert.equal(cmd("comprei uma mangueira de 60 reais no cartão").category, "Equipamentos");
+  const conta = cmd("conta de água de 90 vence dia 10"); assert.equal(conta.pending, true); assert.equal(conta.date, "2027-01-10");
+  assert.equal(cmd("paguei a conta de energia").kind, "bill_paid");
+  assert.deepEqual(cmd("gera um pix de 75 pro João"), { kind: "pix", who: { name: "João", plate: "", phone: "" }, amountCents: 7500, quoteId: null });
+  assert.equal(cmd("manda o pix do orçamento 12").quoteId, 12);
+});
+
+test("OS, orçamento, estoque, vistoria e ajuda", () => {
+  assert.deepEqual(cmd("anota na OS do Moacir: risco na porta traseira"), { kind: "os_note", target: { name: "moacir" }, note: "observacao", text: "risco na porta traseira" });
+  assert.equal(cmd("ocorrência no carro do Wagner, cliente reclamou de cheiro").note, "ocorrencia");
+  assert.deepEqual(cmd("chegou 5 litros de shampoo, paguei 80"), { kind: "stock_in", product: "shampoo", quantity: 5000, unit: "ml", costCents: 8000, method: "pix" });
+  assert.equal(cmd("comprei 2 galões de APC por 150").quantity, 10000);
+  assert.deepEqual(cmd("recusa o orçamento 12"), { kind: "quote_action", quoteId: 12, action: "refuse" });
+  assert.equal(cmd("manda o orçamento 12 pro cliente").action, "send");
+  assert.equal(cmd("aprova o orçamento 12").action, "approve");
+  assert.equal(cmd("PDF do orçamento 12").action, "pdf");
+  assert.equal(cmd("nova vistoria do Moacir").who.name, "Moacir");
+  assert.equal(cmd("o que você sabe fazer").kind, "help");
+  assert.deepEqual(cmd("Iniciar OS do orçamento 05"), { kind: "start_quote", quoteId: 5 });
+});

@@ -19,6 +19,19 @@ export type Command =
   | { kind: "client_new"; who: Who; carText: string }
   | { kind: "vehicle_new"; who: Who; carText: string }
   | { kind: "client_contact"; who: Who; whatsapp: boolean }
+  | { kind: "schedule_new"; text: string; date: string; dateLabel: string; time: string }
+  | { kind: "schedule_move"; who: Who; date: string; dateLabel: string; time: string }
+  | { kind: "schedule_cancel"; who: Who; date: string }
+  | { kind: "schedule_confirm"; who: Who; date: string }
+  | { kind: "payment_in"; who: Who; amountCents: number | null; method: string }
+  | { kind: "expense"; description: string; category: string; amountCents: number; method: string; pending: boolean; date: string }
+  | { kind: "bill_paid"; description: string; method: string }
+  | { kind: "pix"; who: Who; amountCents: number | null; quoteId: number | null }
+  | { kind: "os_note"; target: Target; note: "observacao" | "ocorrencia" | "reclamacao" | "garantia"; text: string }
+  | { kind: "quote_action"; quoteId: number; action: "approve" | "refuse" | "send" | "pdf" | "open" }
+  | { kind: "stock_in"; product: string; quantity: number; unit: "ml" | "g" | "un"; costCents: number; method: string }
+  | { kind: "inspection_new"; who: Who }
+  | { kind: "help" }
   | { kind: "unknown"; text: string };
 
 const weekdays = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
@@ -90,7 +103,12 @@ const filler = new Set(("cliente clientes procura procurar procure busca buscar 
   "telefone fone numero zap whatsapp wpp contato celular liga ligar ligue chama chamar manda mandar mande envia enviar mensagem msg " +
   "pro pra para com que por favor ai la aqui me meu minha mais outro outra carro carros veiculo veiculos moto placa ano cor dele dela deles " +
   "chamado chamada nome se sobre dados info informacao informacoes pessoa nao sim tudo bem oi ola claude assistente agora hoje " +
-  "em execucao orcamento os servico lavagem esse essa este esta isso algum alguma alguem dona bom boa dia tarde noite obrigado obrigada valeu teste certo beleza tchau").split(" "));
+  "em execucao orcamento os servico lavagem esse essa este esta isso algum alguma alguem dona bom boa dia tarde noite obrigado obrigada valeu teste certo beleza tchau " +
+  "remarca remarcar remarque reagenda reagendar cancela cancelar cancele desmarca desmarcar desmarque confirma confirmar confirme confirmou vem vir vai mais " +
+  "recebi recebido pagou pago paguei acertou quitou caiu fez mandou gera gerar gere cobra cobrar cobranca pix reais real conto dinheiro cartao " +
+  "agenda agendar agende marca marcar marque reserva reservar horario horarios atendimento marcado pras pelas umas as " +
+  "amanha ontem depois segunda terca quarta quinta sexta sabado domingo feira dia meia manha noite meio " +
+  "anota anotar anote observacao ocorrencia reclamou reclamacao garantia vistoria fazer faz inicia iniciar comeca comecar").split(" "));
 
 /** Nome falado depois de tirar comando, placa, telefone e carro (até 4 palavras, aceitando "da", "dos"...). */
 export function nameFromSpeech(transcript: string): string {
@@ -113,6 +131,76 @@ function whoOf(transcript: string): Who {
   return { name: nameFromSpeech(transcript), plate: findPlate(tokens).plate, phone: findPhone(tokens).phone };
 }
 
+/* ------------------------- hora, valor, forma ------------------------- */
+/** "às 8", "8 e meia", "14h", "2 da tarde", "meio dia", "8:30" → "08:30". */
+export function spokenTime(text: string): string {
+  const t = ` ${text} `;
+  if (/ meio dia /.test(t)) return / meio dia e meia /.test(t) ? "12:30" : "12:00";
+  const m = t.match(/ (?:as|pras|para as|pelas|umas|por volta das) (\d{1,2})(?:[:h.](\d{2})| e (meia|\d{1,2}))?(?: (?:horas?|h))?(?: da (manha|tarde|noite))? /)
+    ?? t.match(/ (\d{1,2})(?:[:h](\d{2})?| horas?)(?: e (meia|\d{1,2}))?(?: da (manha|tarde|noite))? /)
+    ?? t.match(/ (\d{1,2})(?:[:h.](\d{2}))?(?: e (meia))? da (manha|tarde|noite) /);
+  if (!m) return "";
+  let h = Number(m[1]);
+  const min = m[2] ?? (m[3] === "meia" ? "30" : m[3] && /^\d+$/.test(m[3]) ? m[3] : "0");
+  const part = m[4] ?? "";
+  if ((part === "tarde" || part === "noite") && h < 12) h += 12;
+  else if (!part && h >= 1 && h <= 6) h += 12; // "às 2" num lava-jato é de tarde
+  if (h > 23 || Number(min) > 59) return "";
+  return `${String(h).padStart(2, "0")}:${String(Number(min) || 0).padStart(2, "0")}`;
+}
+
+/** Primeiro valor em reais da fala ("80", "80 reais", "45.50"). Ignora telefone, placa, ano, data e hora. */
+export function spokenMoney(text: string): number | null {
+  const t = ` ${text} `
+    .replace(/ (?:as|pras|pelas|umas) \d{1,2}(?:[:h.]\d{2})?(?: e (?:meia|\d{1,2}))?(?: (?:horas?|h))? /g, " ")
+    .replace(/ \d{1,2}(?:[:h]\d{2}| horas?) /g, " ").replace(/ dia \d{1,2} /g, " ").replace(/ (?:19|20)\d{2} /g, " ");
+  const m = t.match(/ (\d+(?:\.\d{1,2})?) (?:reais|real|conto|contos|pila) /)
+    ?? t.match(/ (?:de|por|foi|deu|custou|paguei|gastei|recebi|pagou|valor|cobra|cobrar|total|me deu|mandou|caiu) (\d+(?:\.\d{1,2})?) /);
+  if (!m) return null;
+  const v = Math.round(Number(m[1]) * 100);
+  return v > 0 && v <= 100_000_000 ? v : null;
+}
+
+export function spokenMethod(text: string): string {
+  return /\bpix\b/.test(text) ? "pix" : /\b(dinheiro|especie|cash)\b/.test(text) ? "dinheiro" : /\b(cartao|credito|debito|maquininha)\b/.test(text) ? "cartao" : /\b(transferencia|ted)\b/.test(text) ? "transferencia" : "";
+}
+
+const expenseCategories: [RegExp, string][] = [
+  [/\b(shampoo|cera|produtos?|apc|desengraxante|pretinho|silicone|microfibra|panos?|esponja|escova|pincel|limpador|selante|aromatizante|toalha|luva|vitrificador|revitalizador|hidratante)\b/, "Produtos"],
+  [/\b(lavadora|aspirador|extratora|politriz|compressor|mangueira|equipamento|maquina|ferramenta|lixadeira)\b/, "Equipamentos"],
+  [/\b(gasolina|combustivel|diesel|etanol|alcool|posto)\b/, "Combustível"],
+  [/\b(propaganda|anuncio|marketing|panfleto|instagram|impulsionar|impulsionamento|banner)\b/, "Marketing"],
+  [/\b(conserto|manutencao|reparo|pedreiro|eletricista|encanador|reforma)\b/, "Manutenção"],
+  [/\b(ajudante|diaria|lanche|almoco|ajuda de custo)\b/, "Ajuda de custo"],
+];
+export function expenseCategory(text: string) { return expenseCategories.find(([re]) => re.test(text))?.[1] ?? "Outros"; }
+
+const notWhat = /^(pix|dinheiro|cartao|reais|real|hoje|ontem|amanha|despesa|gasto|valor|conta|um|uma|o|a)$/;
+/** O que foi comprado/pago: "45 de shampoo" → "Shampoo"; "conta de energia" → "Conta de energia". */
+export function expenseDescription(text: string) {
+  const conta = text.match(/\bconta (?:de |da |do )?([a-z]+)/);
+  if (conta) return `Conta de ${conta[1]}`;
+  const words = text.split(" ");
+  for (let i = 0; i < words.length; i++) {
+    if (!/^(de|com|em|no|na|um|uma)$/.test(words[i])) continue;
+    const w = words[i + 1] ?? "";
+    if (!/^[a-z]{3,}$/.test(w) || notWhat.test(w)) continue;
+    const next = words[i + 2] ?? "";
+    const two = /^[a-z]{4,}$/.test(next) && !/^(no|na|pix|dinheiro|cartao|hoje|ontem|que|reais|real|pra|para|e|por|vence)$/.test(next) && expenseCategory(next) === expenseCategory(w) ? ` ${next}` : "";
+    return (w + two)[0].toUpperCase() + (w + two).slice(1);
+  }
+  const cat = expenseCategory(text);
+  return cat === "Outros" ? "Despesa" : cat;
+}
+
+/** Devolve os acentos das palavras como foram ditas ("Conta de agua" → "Conta de água"). */
+function withAccents(text: string, original: string) {
+  const orig = new Map<string, string>();
+  for (const w of original.split(/[^\p{L}]+/u).filter(Boolean)) { const n = normalizeSpeech(w); if (!orig.has(n)) orig.set(n, w.toLowerCase()); }
+  const out = text.split(" ").map((w) => orig.get(normalizeSpeech(w)) ?? w).join(" ");
+  return out[0].toUpperCase() + out.slice(1);
+}
+
 /** Lê a fala e devolve um pedido. Quando não parece nenhum comando, é orçamento (se tiver serviço) ou "não entendi". */
 export function parseCommand(transcript: string, today = new Date(), looksLikeQuote: (text: string) => boolean = () => false): Command {
   const text = normalizeSpeech(transcript);
@@ -132,9 +220,75 @@ export function parseCommand(transcript: string, today = new Date(), looksLikeQu
     return { kind: "agenda", ...d };
   }
 
+  if (has(/\b(o que (voce|vc) (sabe|faz|consegue)|ajuda|como (eu )?uso|quais (os )?comandos|o que eu posso (pedir|falar))\b/)) return { kind: "help" };
+
+  // ações num orçamento pelo número
+  const quoteRef = text.match(/\borcamento\s*(?:numero|n|no)?\s*(\d{1,6})\b/);
+  if (quoteRef) {
+    const id = Number(quoteRef[1]);
+    if (has(/\b(recusa|recusar|recusou|recuse|nao quis|desistiu|reprova)\b/)) return { kind: "quote_action", quoteId: id, action: "refuse" };
+    if (has(/\bpix\b/)) return { kind: "pix", who: { name: "", plate: "", phone: "" }, amountCents: null, quoteId: id };
+    if (has(/\b(manda|mandar|mande|envia|enviar|envie|compartilha|passa)\b/)) return { kind: "quote_action", quoteId: id, action: "send" };
+    if (has(/\b(pdf|documento|imprime|imprimir)\b/)) return { kind: "quote_action", quoteId: id, action: "pdf" };
+    if (has(/\b(aprova|aprovar|aprovou|aprovado|fechou|fechado)\b/) && !has(/\b(comeca|comecar|inicia|iniciar|executa|ja vou|os)\b/)) return { kind: "quote_action", quoteId: id, action: "approve" };
+    if (has(/\b(mostra|ver|veja|como (ta|esta)|qual)\b/) && !has(/\b(os|ordem|inicia|comeca)\b/)) return { kind: "quote_action", quoteId: id, action: "open" };
+  }
+
   // iniciar a OS de um orçamento: "inicia a OS do orçamento 5", "começa o orçamento 12"
   const quoteNo = text.match(/\borcamento\s*(?:numero|n|no)?\s*(\d{1,6})\b/);
   if (quoteNo && has(/\b(inicia|iniciar|inicie|comeca|comecar|comece|abre|abrir|abra|bota|botar|coloca|colocar|executa|executar|aprova|aprovar|aprovou|pode comecar|vamos comecar|da inicio)\b/)) return { kind: "start_quote", quoteId: Number(quoteNo[1]) };
+
+  // agenda: marcar, remarcar, cancelar, confirmar
+  const when = spokenDate(text, today), at = spokenTime(text);
+  if (has(/\b(remarca|remarcar|remarque|reagenda|reagendar|muda o horario|mudar o horario|troca o horario|passa o horario)\b/) && (when || at)) {
+    return { kind: "schedule_move", who: whoOf(transcript), date: when?.date ?? "", dateLabel: when?.label ?? "", time: at };
+  }
+  if (has(/\b(cancela|cancelar|cancele|desmarca|desmarcar|desmarque|nao vem mais|nao vai vir|nao vai mais vir)\b/) && has(/\b(horario|agendamento|agenda|marcado|atendimento|vem|vir|desmarca|desmarcar|desmarque)\b/)) return { kind: "schedule_cancel", who: whoOf(transcript), date: when?.date ?? "" };
+  if (has(/\b(confirma|confirmar|confirmou|confirme)\b/) && has(/\b(horario|agendamento|vem|vir|marcado|atendimento|confirmou)\b/)) return { kind: "schedule_confirm", who: whoOf(transcript), date: when?.date ?? "" };
+  if (has(/\b(agenda|agendar|agende|marca|marcar|marque|reserva|reservar)\b/) && (when || at) && !has(/\b(o que|quem|tem horario|como esta|ta a agenda)\b/)) {
+    const d = when ?? { date: iso(today), label: "hoje" };
+    return { kind: "schedule_new", text: transcript, date: d.date, dateLabel: d.label, time: at };
+  }
+
+  // estoque: "chegou 5 litros de shampoo, paguei 80"
+  const amount = spokenMoney(text), method = spokenMethod(text);
+  const qty = text.match(/\b(\d+(?:\.\d+)?) ?(litros?|ml|mililitros?|galao|galoes|kg|quilos?|gramas?|unidades?|frascos?|potes?|pacotes?|caixas?|rolos?)\b/);
+  if (qty && has(/\b(chegou|chegaram|comprei|entrada|entrou|repus|repor|reposicao|estoque)\b/)) {
+    const n = Number(qty[1]), u = qty[2];
+    const [quantity, unit]: [number, "ml" | "g" | "un"] = /^litros?$/.test(u) ? [n * 1000, "ml"] : /^(galao|galoes)$/.test(u) ? [n * 5000, "ml"] : /^(ml|mililitros?)$/.test(u) ? [n, "ml"] : /^(kg|quilos?)$/.test(u) ? [n * 1000, "g"] : /^gramas?$/.test(u) ? [n, "g"] : [n, "un"];
+    const after = text.slice((qty.index ?? 0) + qty[0].length).replace(/^\s*(de|do|da)\s+/, "");
+    const product = after.split(" ").filter(Boolean).slice(0, 3).join(" ").replace(/ (no|na|por|pix|dinheiro|cartao|paguei|que|e|custou|foi|deu|de \d).*$/, "").replace(/ \d.*$/, "");
+    const cost = spokenMoney(text.replace(qty[0], " ")) ?? 0;
+    return { kind: "stock_in", product, quantity: Math.round(quantity), unit, costCents: cost, method: method || "pix" };
+  }
+
+  // dinheiro que entrou
+  if (has(/\b(recebi|recebido|me pagou|pagou|acertou|quitou|caiu (o|um) pix|fez o pix|mandou o pix)\b/) && !has(/\b(recebi o carro|recebi a |chegou o carro|paguei)\b/) && (amount || has(/\b(pagou|acertou|quitou|me pagou)\b/))) {
+    return { kind: "payment_in", who: whoOf(transcript.replace(/\b(pix|dinheiro|cart[aã]o|reais|real)\b/gi, " ")), amountCents: amount, method: method || "pix" };
+  }
+  // despesas e contas
+  if (has(/\b(paguei|pago|quitei)\b/) && has(/\bconta\b/) && !amount) return { kind: "bill_paid", description: withAccents(expenseDescription(text), transcript), method: method || "pix" };
+  if (has(/\b(gastei|gasto|paguei|comprei|despesa|conta de|conta da|conta do|vence|vencendo|a pagar|tenho que pagar|boleto)\b/) && amount) {
+    const pending = has(/\b(vence|vencendo|a pagar|tenho que pagar|vou pagar|pra pagar|para pagar|boleto)\b/) && !has(/\b(paguei|pago|gastei)\b/);
+    return { kind: "expense", description: withAccents(expenseDescription(text), transcript), category: expenseCategory(text), amountCents: amount, method: method || "pix", pending, date: pending && when ? when.date : iso(today) };
+  }
+  if (has(/\bpix\b/) && has(/\b(gera|gerar|gere|manda|mandar|mande|cobra|cobrar|cobranca|faz|fazer|cria|criar|envia|enviar|qr)\b/)) return { kind: "pix", who: whoOf(transcript.replace(/\bpix\b/gi, " ")), amountCents: amount, quoteId: null };
+
+  // anotar na OS: "anota na OS do Moacir: risco na porta traseira"
+  const noteWord = text.match(/\b(anota|anotar|anote|observacao|ocorrencia|reclamou|reclamacao|garantia)\b/);
+  if (noteWord) {
+    const kindNote = /ocorrencia/.test(noteWord[1]) ? "ocorrencia" as const : /reclam/.test(noteWord[1]) ? "reclamacao" as const : /garantia/.test(noteWord[1]) ? "garantia" as const : "observacao" as const;
+    const rest = transcript.replace(/^.*?\b(anota|anotar|anote|observa[cç][aã]o|ocorr[eê]ncia|reclamou|reclama[cç][aã]o|garantia)\b\s*(que\s|:)?\s*/i, "");
+    const body = rest.replace(/^(na|no|da|do)\s+(os|ordem de servi[cç]o|carro|servi[cç]o)(\s+(n[uú]mero\s+)?\d+)?(\s+d[oa]\s+(seu\s+|dona\s+)?[\p{L}]+)?\s*[:,.-]?\s*/iu, "").trim();
+    const before = body ? transcript.slice(0, Math.max(0, transcript.lastIndexOf(body))) : transcript;
+    const target = readTarget(normalizeSpeech(before), normalizeSpeech(before).split(" ").filter(Boolean));
+    const nm = nameFromSpeech(before);
+    if (!target.osNumber && !target.quoteId && !target.plate) target.name = nm ? normalizeSpeech(nm) : undefined;
+    if (!target.name) delete target.name;
+    return { kind: "os_note", target, note: kindNote, text: body };
+  }
+
+  if (has(/\bvistoria\b/) && has(/\b(nova|novo|faz|fazer|abre|abrir|comeca|comecar|inicia|iniciar|cria|criar|registra|registrar)\b/)) return { kind: "inspection_new", who: whoOf(transcript.replace(/vistoria/gi, " ")) };
 
   // cadastrar cliente ou carro
   const register = has(/\b(cadastra|cadastrar|cadastre|cadastro novo|novo cadastro|registra|registrar|registre|adiciona|adicionar|adicione|inclui|incluir|salva|salvar|cria|criar|coloca|colocar|bota|botar|novo cliente|nova cliente|cliente novo|cliente nova)\b/);
