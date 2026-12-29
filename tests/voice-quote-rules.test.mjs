@@ -111,3 +111,25 @@ test("catálogo com descrição curta ainda escolhe a lavagem certa; carro falad
   const m = parseVoiceQuote("seu Moacir, Onix, lavagem completa", { services, clients, pricing });
   assert.equal(m.client?.id, 1); assert.equal(m.vehicleId, null); assert.equal(m.size, "carro");
 });
+
+test("cliente sem cadastro: nome completo, telefone, carro e placa para abrir o cadastro preenchido", () => {
+  const r = parse("cliente Carlos Alberto, Compass prata 2021 placa ABC 1D23 telefone 87 9 8888 7777, lavagem completa, dez de desconto");
+  assert.deepEqual(r.newClient, { name: "Carlos Alberto", phone: "(87) 9 8888-7777", plate: "ABC1D23", carText: "Compass Prata 2021" });
+  assert.equal(r.size, "suv"); assert.deepEqual(names(r), ["Lavagem completa"]); assert.deepEqual(r.discount, { type: "fixed", value: 1000 });
+  const m = parse("pra dona Josefa Aparecida, zap oitenta e sete nove nove nove oito oito sete sete sete sete, higienização dos bancos");
+  assert.equal(m.newClient?.name, "Josefa Aparecida"); assert.equal(m.newClient?.phone, "(87) 9 9988-7777");
+  assert.equal(parse("lavagem completa pro Zé").newClient?.name, "Zé");
+  assert.equal(parse("pro seu Antônio das Neves placa a b c 1 2 3 4 completa").newClient?.name, "Antônio das Neves");
+  assert.equal(parse("pro seu Antônio das Neves placa a b c 1 2 3 4 completa").newClient?.plate, "ABC1234");
+});
+
+test("placa cadastrada acha o cliente e o carro; carro novo de cliente cadastrado pergunta se cadastra", () => {
+  const withPlate = clients.map((c) => c.id === 1 ? { ...c, vehicles: [{ id: 9, brand: "Toyota", model: "Hilux", plate: "MOA1C23" }] } : c);
+  const r = parseVoiceQuote("placa MOA 1C23 detalhada", { services, clients: withPlate, pricing });
+  assert.equal(r.client?.id, 1); assert.equal(r.vehicleId, 9); assert.equal(r.size, "caminhonete"); assert.equal(r.newClient, null);
+  const n = parseVoiceQuote("orçamento pro seu Moacir, Onix branco placa QWE 2R45, completa", { services, clients: withPlate, pricing });
+  assert.deepEqual(n.newVehicle, { plate: "QWE2R45", carText: "Onix Branco" }); assert.equal(n.vehicleId, null);
+  // os números do telefone e da placa não viram preço nem desconto
+  const t = parse("cliente Pedro telefone 87 9 9999 1010 completa");
+  assert.equal(t.discount, null); assert.equal(t.extraCents, 0);
+});

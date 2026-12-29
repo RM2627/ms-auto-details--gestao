@@ -83,13 +83,19 @@ function plateTaken(clients: ClientRow[], plate: string, exceptVehicle?: number)
   return p ? clients.flatMap((c) => c.vehicles.map((v) => ({ c, v }))).find((x) => x.v.plate === p && x.v.id !== exceptVehicle) : undefined;
 }
 
-export function ClientForm({ client, onSaved, submitLabel = "Salvar cliente", presetPlate = "", onUseOwner }: { client?: Partial<ClientRow>; onSaved: (id: number, vehicleId?: number) => Promise<void> | void; submitLabel?: string; presetPlate?: string; onUseOwner?: (clientId: number, vehicleId: number) => void }) {
+/** Carro já entendido de um texto ("Compass prata 2021") + placa, para abrir o cadastro preenchido. */
+function vehicleFromText(text: string, plate: string): VehicleValue {
+  const p = parseVehicleText(text);
+  return { ...emptyVehicle(), brand: p.brand, model: p.model, version: p.version, year: p.year, color: p.color, plate: cleanPlate(plate) || p.plate };
+}
+
+export function ClientForm({ client, onSaved, submitLabel = "Salvar cliente", presetPlate = "", presetCar = "", onUseOwner }: { client?: Partial<ClientRow>; onSaved: (id: number, vehicleId?: number) => Promise<void> | void; submitLabel?: string; presetPlate?: string; presetCar?: string; onUseOwner?: (clientId: number, vehicleId: number) => void }) {
   const { clients } = useGestao();
   const editing = Boolean(client?.id);
   const [value, setValue] = useState<Record<string, string>>({ name: client?.name ?? "", phone: client?.phone ?? "", email: client?.email ?? "", address: client?.address ?? "", document: client?.document ?? "", notes: client?.notes ?? "" });
   // Só no cadastro novo; depois, a indicação fica na aba "Clube e indicação" do cliente.
   const [referredBy, setReferredBy] = useState("");
-  const [carText, setCarText] = useState(""), [car, setCar] = useState<VehicleValue>(() => ({ ...emptyVehicle(), plate: presetPlate }));
+  const [carText, setCarText] = useState(presetCar), [car, setCar] = useState<VehicleValue>(() => presetCar ? vehicleFromText(presetCar, presetPlate) : { ...emptyVehicle(), plate: presetPlate });
   const referral = !editing && clients.length > 0 && <label className="block space-y-1"><span className="block text-sm font-medium">Indicado por (opcional)</span>
     <select className="h-10 w-full rounded-md border border-input bg-white px-3 text-sm" value={referredBy} onChange={(e) => setReferredBy(e.target.value)}>
       <option value="">Ninguém</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
@@ -135,10 +141,10 @@ function VehicleDetailFields({ v, onChange, withPlate = false }: { v: VehicleVal
   </div>;
 }
 
-export function VehicleForm({ clientId, vehicle, onSaved, onCancel }: { clientId: number; vehicle?: Vehicle; onSaved: (id: number) => Promise<void> | void; onCancel?: () => void }) {
+export function VehicleForm({ clientId, vehicle, onSaved, onCancel, presetCar = "", presetPlate = "" }: { clientId: number; vehicle?: Vehicle; onSaved: (id: number) => Promise<void> | void; onCancel?: () => void; presetCar?: string; presetPlate?: string }) {
   const { clients } = useGestao();
-  const [v, setV] = useState<VehicleValue>({ brand: vehicle?.brand ?? "", model: vehicle?.model ?? "", version: vehicle?.version ?? "", year: vehicle?.year ? String(vehicle.year) : "", plate: vehicle?.plate ?? "", color: vehicle?.color ?? "", notes: vehicle?.notes ?? "" });
-  const [text, setText] = useState("");
+  const [v, setV] = useState<VehicleValue>(() => !vehicle && (presetCar || presetPlate) ? vehicleFromText(presetCar, presetPlate) : { brand: vehicle?.brand ?? "", model: vehicle?.model ?? "", version: vehicle?.version ?? "", year: vehicle?.year ? String(vehicle.year) : "", plate: vehicle?.plate ?? "", color: vehicle?.color ?? "", notes: vehicle?.notes ?? "" });
+  const [text, setText] = useState(presetCar);
   return <Form submitLabel={vehicle ? "Salvar veículo" : "Cadastrar veículo"} secondary={onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancelar</Button>}
     onSubmit={async () => {
       if (!v.model.trim()) throw new Error("Escreva o carro (ex.: Onix prata).");

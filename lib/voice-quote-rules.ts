@@ -1,7 +1,7 @@
 /* Orçamento por áudio: transforma o que foi falado ("seu Moacir, Hilux, detalhada com
    cristalização do para-brisa, dez de desconto") em cliente, carro, serviços e valores.
    Regras puras, sem banco e sem internet: o texto vem do reconhecimento de voz do celular. */
-import { vehicleModels, vehicleSizeOf } from "./vehicle-rules.ts";
+import { cleanPlate, colors, isPlate, vehicleModels, vehicleSizeOf } from "./vehicle-rules.ts";
 import { addCatalogService, emptyQuoteDraft, type QuoteDraft } from "./quote-calculator.ts";
 import { addPackageToDraft } from "./sales-rules.ts";
 import { servicePriceFor, packagePriceFor, type PricingData, type VehicleSize } from "./sales-rules.ts";
@@ -138,6 +138,12 @@ export type VoiceQuote = {
   client: { id: number; name: string } | null;
   clientOptions: { id: number; name: string }[];
   spokenName: string;
+  /** Cliente que ainda não tem cadastro: o que foi falado dele, para já abrir o cadastro preenchido. */
+  newClient: { name: string; phone: string; plate: string; carText: string } | null;
+  /** Cliente cadastrado, mas falou um carro/placa que não está no cadastro dele. */
+  newVehicle: { plate: string; carText: string } | null;
+  plate: string;
+  phone: string;
   vehicleId: number | null;
   vehicleModel: string;
   size: VehicleSize | null;
@@ -151,7 +157,7 @@ export type VoiceQuote = {
   uncovered: string[];
 };
 
-type ClientLike = { id: number; name: string; vehicles: { id: number; brand?: string; model?: string }[] };
+type ClientLike = { id: number; name: string; phone?: string; vehicles: { id: number; brand?: string; model?: string; plate?: string }[] };
 
 function findSpans(tokens: string[], phrase: string[], used: boolean[]) {
   const spans: number[][] = [];
@@ -216,13 +222,72 @@ function findClient(tokens: string[], clients: ClientLike[], skip: Set<number>) 
   return top.length === 1 ? { client: top[0], options: [] as ClientLike[] } : { client: null, options: top.slice(0, 5) };
 }
 
-/** Nome falado depois de "pro", "do seu", "cliente"... quando o cliente não está cadastrado. */
-function spokenClientName(text: string) {
-  const m = text.match(/\b(?:pro|pra|para o|para a|do|da|cliente|seu|dona|senhor|senhora)\s+(?:seu |dona |senhor |senhora |o |a )?([a-z]{3,})/);
-  if (!m) return "";
-  const bad = /^(cliente|carro|orcamento|servico|lavagem|detalhada|completa|externa|interna|precisa|quer|queria|chegou|esta|tem|que|vai|pediu|mandou|disse|falou|parabrisa|pintura|vidros?|bancos?|motor|teto|desconto|reais|deslocamento|carros?)$/;
-  if (bad.test(m[1]) || vehicleModels.some((v) => normalizeSpeech(v.name).replace(/ /g, "") === m[1])) return "";
-  return m[1][0].toUpperCase() + m[1].slice(1);
+const notName = new Set(["cliente", "carro", "orcamento", "servico", "lavagem", "detalhada", "completa", "externa", "interna", "precisa", "quer", "queria", "chegou", "esta", "ta", "tem", "que", "vai", "pediu", "mandou", "disse", "falou", "parabrisa", "pintura", "vidro", "vidros", "banco", "bancos", "motor", "teto", "desconto", "reais", "deslocamento", "carros", "placa", "telefone", "celular", "zap", "whatsapp", "numero", "contato", "fone", "dele", "dela", "seu", "sua", "com", "uma", "um", "aqui", "agora", "hoje", "quero", "faz", "fazer", "lavar", "limpar", "orcamento", "novo", "nova", "chamado", "chamada", "nome", "ele", "ela", "e", "o", "a", "do", "da", "para", "pra", "pro", "por", "no", "na", "higienizacao", "cristalizacao", "descontaminacao", "cera", "protecao", "suv", "caminhonete", "picape", "hatch", "sedan", "ano", "cor"]);
+const modelWords = new Set(vehicleModels.flatMap((v) => normalizeSpeech(v.name).split(" ").concat(normalizeSpeech(v.name).replace(/ /g, ""))));
+
+/** Nome falado depois de "pro", "do seu", "cliente", "nome"... (até 3 palavras: "Maria das Graças"). */
+function spokenClientName(tokens: string[], original = "") {
+  // devolve o nome com os acentos de como foi escrito/ouvido ("Graças", "Zé")
+  const orig = new Map<string, string>();
+  for (const w of original.split(/[^\p{L}]+/u).filter(Boolean)) { const n = normalizeSpeech(w); if (!orig.has(n)) orig.set(n, w); }
+  const pretty = (w: string) => { const o = orig.get(w) ?? w; return /^(de|da|do|dos|das)$/.test(w) ? w : o[0].toUpperCase() + o.slice(1).toLowerCase(); };
+  const cues = new Set(["pro", "pra", "cliente", "seu", "dona", "senhor", "senhora", "nome", "chamado", "chamada"]);
+  for (let i = 0; i < tokens.length; i++) {
+    if (!cues.has(tokens[i]) && !((tokens[i] === "para" || tokens[i] === "do" || tokens[i] === "da") && /^(o|a|seu|dona)$/.test(tokens[i + 1] ?? ""))) continue;
+    let j = i + 1;
+    while (j < tokens.length && /^(o|a|seu|dona|senhor|senhora|e|eh|cliente)$/.test(tokens[j])) j++;
+    const words: string[] = [];
+    for (; j < tokens.length && words.length < 3; j++) {
+      const w = tokens[j];
+      if (/^(de|da|do|dos|das)$/.test(w) && words.length && /^[a-z]{3,}$/.test(tokens[j + 1] ?? "") && !notName.has(tokens[j + 1]) && !modelWords.has(tokens[j + 1]) && !colors[tokens[j + 1]]) { words.push(w); continue; }
+      if (!/^[a-z]{2,}$/.test(w) || notName.has(w) || modelWords.has(w) || colors[w] || stop.has(w)) break;
+      words.push(w);
+    }
+    if (words.length && !/^(de|da|do|dos|das)$/.test(words[words.length - 1])) return words.map(pretty).join(" ");
+  }
+  return "";
+}
+
+/** Placa falada: "placa ABC 1D23", "placa a b c 1 2 3 4" ou "abc1d23" junto. Devolve a placa e as palavras usadas. */
+export function findPlate(tokens: string[]) {
+  const tryFrom = (i: number) => {
+    let acc = ""; const idx: number[] = [];
+    for (let j = i; j < tokens.length && j < i + 8; j++) {
+      if (!/^[a-z0-9]{1,7}$/.test(tokens[j])) break;
+      acc += tokens[j]; idx.push(j);
+      if (acc.length === 7) return isPlate(acc) ? { plate: cleanPlate(acc), idx } : null;
+      if (acc.length > 7) return null;
+    }
+    return null;
+  };
+  for (let i = 0; i < tokens.length; i++) if (tokens[i] === "placa") { const hit = tryFrom(i + 1) ?? (tokens[i + 1] === "e" ? tryFrom(i + 2) : null); if (hit) return hit; }
+  for (let i = 0; i < tokens.length; i++) if (tokens[i].length === 7 && /\d/.test(tokens[i]) && isPlate(tokens[i])) return { plate: cleanPlate(tokens[i]), idx: [i] };
+  return { plate: "", idx: [] as number[] };
+}
+
+/** Telefone falado depois de "telefone", "zap", "número"...: junta os números até 10 ou 11 dígitos. */
+export function findPhone(tokens: string[]) {
+  for (let i = 0; i < tokens.length; i++) {
+    if (!/^(telefone|celular|zap|whatsapp|numero|contato|fone)$/.test(tokens[i])) continue;
+    let digits = ""; const idx: number[] = [];
+    for (let j = i + 1; j < tokens.length && digits.length < 11; j++) {
+      if (/^\d+$/.test(tokens[j])) { digits += tokens[j]; idx.push(j); continue; }
+      if (!digits && /^(e|eh|dele|dela|do|da|o|a|com|ddd)$/.test(tokens[j])) continue;
+      break;
+    }
+    if (digits.length >= 8 && digits.length <= 11) {
+      const d = digits.length === 11 ? `(${digits.slice(0, 2)}) ${digits[2]} ${digits.slice(3, 7)}-${digits.slice(7)}` : digits.length === 10 ? `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}` : digits.length === 9 ? `${digits[0]} ${digits.slice(1, 5)}-${digits.slice(5)}` : `${digits.slice(0, 4)}-${digits.slice(4)}`;
+      return { phone: d, idx };
+    }
+  }
+  return { phone: "", idx: [] as number[] };
+}
+
+/** Cor e ano falados junto do carro ("Onix prata 2020"). */
+function carExtras(tokens: string[], skip: Set<number>) {
+  const color = tokens.find((t) => colors[t]);
+  const year = tokens.find((t, i) => !skip.has(i) && /^(19[89]\d|20[0-3]\d)$/.test(t) && !/^(reais|real|de|desconto|%)$/.test(tokens[i + 1] ?? ""));
+  return { color: color ? colors[color] : "", year: year ?? "" };
 }
 
 /** Menor custo que cobre tudo o que foi pedido: um serviço base (lavagem) + adicionais, se precisar. */
@@ -266,17 +331,27 @@ function cover(needs: Set<string>, services: Service[], size: VehicleSize, prici
 
 /** Lê a fala inteira e monta o orçamento. */
 export function parseVoiceQuote(transcript: string, ctx: { services: Service[]; clients: ClientLike[]; pricing: PricingData | null; currentSize?: VehicleSize }): VoiceQuote {
-  const text = normalizeSpeech(transcript);
-  const rawTokens = text.split(" ").filter(Boolean);
+  const fullText = normalizeSpeech(transcript);
+  const allTokens = fullText.split(" ").filter(Boolean);
+  // placa e telefone saem do texto antes de procurar serviços e valores (os números deles não são preço)
+  const plateHit = findPlate(allTokens), phoneHit = findPhone(allTokens);
+  const drop = new Set([...plateHit.idx, ...phoneHit.idx]);
+  const extras = carExtras(allTokens, drop);
+  const rawTokens = allTokens.filter((_, i) => !drop.has(i) && !(allTokens[i] === "placa" && plateHit.plate) && !(phoneHit.phone && /^(telefone|celular|zap|whatsapp|numero|contato|fone)$/.test(allTokens[i])) && !(extras.year && allTokens[i] === extras.year));
+  const text = rawTokens.join(" ");
   const keep = rawTokens.map((w, i) => ({ w: stem(w), i })).filter((x) => !stop.has(rawTokens[x.i]));
   const tokens = keep.map((x) => x.w);
   const used = tokens.map(() => false);
 
   const { size: spokenSize, model } = findSize(text, rawTokens);
   // cliente pelo nome; o carro dele, se falou o modelo ou se só tem um
-  const { client, options } = findClient(rawTokens, ctx.clients, new Set());
+  // a placa já cadastrada diz quem é o cliente e qual é o carro
+  const plateOwner = plateHit.plate ? ctx.clients.find((c) => c.vehicles.some((v) => cleanPlate(v.plate ?? "") === plateHit.plate)) : undefined;
+  const byName = plateOwner ? { client: plateOwner, options: [] as ClientLike[] } : findClient(rawTokens, ctx.clients, new Set());
+  const { client, options } = byName;
   let vehicleId: number | null = null;
-  if (client) {
+  if (plateOwner) vehicleId = plateOwner.vehicles.find((v) => cleanPlate(v.plate ?? "") === plateHit.plate)!.id;
+  else if (client) {
     const own = model ? client.vehicles.find((v) => normalizeSpeech(`${v.model ?? ""}`).includes(normalizeSpeech(model))) : null;
     // falou um modelo que não é o carro cadastrado dele: não escolhe carro nenhum (o porte vem do modelo falado)
     vehicleId = own?.id ?? (!model && client.vehicles.length === 1 ? client.vehicles[0].id : null);
@@ -331,9 +406,13 @@ export function parseVoiceQuote(transcript: string, ctx: { services: Service[]; 
   const isWash = (it: VoiceItem) => /^(lavagem|detalhada)/i.test(it.name) ? 0 : 1;
   final.sort((a, b) => isWash(a) - isWash(b));
   const money = readMoney(text);
+  const carText = [model, extras.color, extras.year].filter(Boolean).join(" ");
+  const spokenName = client || options.length ? "" : spokenClientName(allTokens.filter((_, i) => !drop.has(i)), transcript);
+  const newClient = !client && !options.length && (spokenName || plateHit.plate || phoneHit.phone) ? { name: spokenName, phone: phoneHit.phone, plate: plateHit.plate, carText } : null;
+  const newVehicle = client && !vehicleId && (plateHit.plate || model) ? { plate: plateHit.plate, carText } : null;
   return {
     transcript: transcript.trim(), client: client ? { id: client.id, name: client.name } : null, clientOptions: options.map((c) => ({ id: c.id, name: c.name })),
-    spokenName: client || options.length ? "" : spokenClientName(text), vehicleId, vehicleModel: model, size: spokenSize ?? ownSize, items: final, alternative, ...money, uncovered,
+    spokenName, newClient, newVehicle, plate: plateHit.plate, phone: phoneHit.phone, vehicleId, vehicleModel: model, size: spokenSize ?? ownSize, items: final, alternative, ...money, uncovered,
   };
 }
 

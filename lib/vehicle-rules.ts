@@ -33,7 +33,7 @@ const brandAliases: Record<string, string> = {
   citroen: "Citroën", kia: "Kia", chery: "Caoa Chery", caoa: "Caoa Chery", byd: "BYD", ram: "RAM", gwm: "GWM", haval: "GWM", bmw: "BMW", audi: "Audi",
   mercedes: "Mercedes-Benz", "mercedes-benz": "Mercedes-Benz", volvo: "Volvo", suzuki: "Suzuki", "land rover": "Land Rover", jac: "JAC", lifan: "Lifan",
 };
-const colors: Record<string, string> = {
+export const colors: Record<string, string> = {
   branco: "Branco", branca: "Branco", preto: "Preto", preta: "Preto", prata: "Prata", cinza: "Cinza", grafite: "Grafite", chumbo: "Chumbo",
   vermelho: "Vermelho", vermelha: "Vermelho", azul: "Azul", verde: "Verde", amarelo: "Amarelo", amarela: "Amarelo", bege: "Bege", marrom: "Marrom",
   dourado: "Dourado", dourada: "Dourado", vinho: "Vinho", laranja: "Laranja", roxo: "Roxo", roxa: "Roxo", rosa: "Rosa", champagne: "Champagne",
