@@ -3,11 +3,12 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import test from "node:test";
 const read=(path)=>readFileSync(new URL(`../${path}`,import.meta.url),"utf8");
 const sql=read("supabase/schema.sql"),share=read("components/quote-share.tsx"),workflow=read("components/service-workflow.tsx"),client=read("lib/api-client.ts");
-test("exportação estática com caminhos e workflow do GitHub Pages",()=>{
+test("exportação estática; publicação só pelo Cloudflare Pages (GitHub só testa)",()=>{
   assert.match(read("next.config.ts"),/output: "export"/);
   assert.match(read("next.config.ts"),/trailingSlash: true/);
-  assert.match(read(".github/workflows/pages.yml"),/path: out/);
-  assert.match(read(".github/workflows/pages.yml"),/outputs.base_path/);
+  assert.ok(!existsSync(new URL("../.github/workflows/pages.yml",import.meta.url)));
+  assert.match(read(".github/workflows/testes.yml"),/npm test/);
+  assert.doesNotMatch(read(".github/workflows/testes.yml"),/deploy-pages|pages: write/);
   assert.match(read("lib/site-path.ts"),/orcamento\/.*\?token=/);
   assert.ok(existsSync(new URL("../app/orcamento/page.tsx",import.meta.url)));
 });
