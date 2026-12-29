@@ -67,7 +67,7 @@ export function ScheduleFields({ value, onChange, ignoreId }: { value: ScheduleV
   </div>;
 }
 
-function defaultDuration(detail: QuoteDetail | null, services: { id: number; estimatedMinutes?: number | null }[]) {
+export function defaultDuration(detail: QuoteDetail | null, services: { id: number; estimatedMinutes?: number | null }[]) {
   const items = detail?.quote.calculation?.items ?? [];
   if (!items.length || items.some((i) => !i.serviceId || !services.find((s) => s.id === i.serviceId)?.estimatedMinutes)) return "60";
   return String(Math.min(1440, items.reduce((sum, i) => sum + (services.find((s) => s.id === i.serviceId)!.estimatedMinutes ?? 0) * i.quantity, 0)));
@@ -101,7 +101,7 @@ function StartModePicker({ value, onChange, allowLater = true }: { value: StartM
 }
 
 /** Cliente na loja: agenda para agora, abre a OS e já coloca em execução. */
-async function startNow(quoteId: number, action: "quote_approve" | "quote_schedule", base: Record<string, unknown>, durationMinutes: string, responsible: string) {
+export async function startNow(quoteId: number, action: "quote_approve" | "quote_schedule", base: Record<string, unknown>, durationMinutes: string, responsible: string) {
   const schedule = { date: localToday(), time: nowHHMM(), durationMinutes, location: "", startNow: true };
   const data = action === "quote_approve" ? { ...base, schedule, openWorkOrder: true, responsible } : { ...schedule, openWorkOrder: true, responsible };
   const result = await ops<{ appointmentId?: number; workOrderNumber?: number }>(action, { id: quoteId, data });
@@ -185,7 +185,7 @@ export function RefuseForm({ detail, onDone }: { detail: QuoteDetail; onDone: ()
 }
 
 /* ----------------------------- editor ----------------------------- */
-export function QuoteEditor({ quoteId, presetClientId, presetDraft, approvedFlow = false, onSaved }: { quoteId?: number; presetClientId?: number; presetDraft?: QuoteDraft; approvedFlow?: boolean; onSaved: (id: number, next: "send" | "approve" | "none") => void }) {
+export function QuoteEditor({ quoteId, presetClientId, presetDraft, approvedFlow = false, onSaved, voiceText = "" }: { voiceText?: string; quoteId?: number; presetClientId?: number; presetDraft?: QuoteDraft; approvedFlow?: boolean; onSaved: (id: number, next: "send" | "approve" | "none") => void }) {
   const { clients, services, settings } = useGestao();
   const pricing = usePricing().data;
   const existing = useLoad(() => quoteId ? read<QuoteDetail>("quote", { id: quoteId }) : Promise.resolve(null), [quoteId]);
@@ -231,7 +231,7 @@ export function QuoteEditor({ quoteId, presetClientId, presetDraft, approvedFlow
   }
   const step = (n: number, title: string, done: boolean) => <h3 className="mb-3 flex items-center gap-2 font-semibold"><span className={`grid size-6 place-items-center rounded-full text-xs ${done ? "bg-emerald-600 text-white" : "bg-neutral-900 text-white"}`}>{done ? <Check className="size-3.5" /> : n}</span>{title}</h3>;
   return <div className="space-y-6">
-    {!quoteId && <VoiceQuote services={services} clients={clients} pricing={pricing ?? null} currentSize={draft.vehicleSize} hasClient={Boolean(clientId)} busy={Boolean(busy)}
+    {!quoteId && <VoiceQuote initialText={voiceText} services={services} clients={clients} pricing={pricing ?? null} currentSize={draft.vehicleSize} hasClient={Boolean(clientId)} busy={Boolean(busy)}
       onPdf={() => void save("pdf")}
       onApply={({ draft: next, clientId: cid, vehicleId: vid }) => {
         if (cid) { setClientId(cid); setVehicleId(vid); }
@@ -317,10 +317,10 @@ type Filter = "todos" | "pendente" | "sem_agenda" | "agendado" | "recusado";
 export function QuotesView() {
   const { data } = useOperations();
   const { clients, params, navigate } = useGestao();
-  const [filter, setFilter] = useState<Filter>("todos"), [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>(params.filter === "pendente" ? "pendente" : "todos"), [query, setQuery] = useState("");
   const [open, setOpen] = useState<{ id: number; panel: QuotePanel } | null>(params.open ? { id: Number(params.open), panel: params.panel === "share" || params.panel === "approve" ? params.panel : "view" } : null), [creating, setCreating] = useState(Boolean(params.new));
   const panelParam = (v: unknown): QuotePanel => v === "share" || v === "approve" ? v : "view";
-  useOnChange(params, (p) => { if (p.new) setCreating(true); if (p.open) setOpen({ id: Number(p.open), panel: panelParam(p.panel) }); });
+  useOnChange(params, (p) => { if (p.new) setCreating(true); if (p.open) setOpen({ id: Number(p.open), panel: panelParam(p.panel) }); if (p.filter === "pendente") setFilter("pendente"); });
   const vehicles = useMemo(() => new Map(clients.flatMap((c) => c.vehicles.map((v) => [v.id, v] as const))), [clients]);
   const rows = data.quotes.filter((q) => {
     const scheduled = Boolean(q.appointmentId);
@@ -346,7 +346,7 @@ export function QuotesView() {
         <div className="mt-3 flex flex-wrap items-center gap-2"><Pill tone={quoteTone(q.status)}>{quoteStatusLabel[q.status]}</Pill>{q.status === "aprovado" && <Pill tone={q.appointmentId ? "blue" : "amber"}>{q.appointmentId ? "Agendado" : "Sem horário"}</Pill>}{q.decisionSource && <span className="text-xs text-neutral-500">{q.decisionSource === "cliente_link" ? "pelo cliente (link)" : "no painel"}</span>}{q.status === "pendente" && q.validUntil && q.validUntil < localToday() && <Pill tone="red">Vencido</Pill>}</div>
       </button>; })}</div>}
     <Modal open={creating} onOpenChange={setCreating} title="Novo orçamento" description="Os dados do cliente e do veículo são reaproveitados — nada precisa ser digitado de novo." wide>
-      <QuoteEditor presetClientId={params.client ? Number(params.client) : undefined} onSaved={(id, next) => { setCreating(false); navigate("quotes"); setOpen({ id, panel: next === "send" ? "share" : next === "approve" ? "approve" : "view" }); }} />
+      <QuoteEditor voiceText={typeof params.fala === "string" ? params.fala : ""} presetClientId={params.client ? Number(params.client) : undefined} onSaved={(id, next) => { setCreating(false); navigate("quotes"); setOpen({ id, panel: next === "send" ? "share" : next === "approve" ? "approve" : "view" }); }} />
     </Modal>
     <Modal open={Boolean(open)} onOpenChange={(o) => { if (!o) { setOpen(null); if (params.open) navigate("quotes"); } }} title={open ? `Orçamento #${open.id}` : ""} wide>
       {open && <QuoteDetailView key={`${open.id}-${open.panel}`} id={open.id} initial={open.panel} onClose={() => setOpen(null)} />}

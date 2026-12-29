@@ -1,6 +1,7 @@
 "use client";
 /* Orçamento por áudio: fala → texto (reconhecimento de voz do próprio celular, grátis) → orçamento montado. */
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSpeech } from "@/components/use-speech";
 import { AlertTriangle, Car, Check, FileText, Mic, Sparkles, Square, UserPlus, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,36 +15,28 @@ import type { QuoteDraft } from "@/lib/quote-calculator";
 import type { Service } from "@/lib/service-catalog";
 import type { ClientRow } from "@/lib/gestao";
 
-type Recognition = {
-  lang: string; continuous: boolean; interimResults: boolean;
-  start: () => void; stop: () => void; abort: () => void;
-  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
-  onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null;
-};
-function recognitionClass(): (new () => Recognition) | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
-
-const noop = () => () => {};
-
 export type VoiceApply = { draft: QuoteDraft; clientId: number | null; vehicleId: number | null };
 
-export function VoiceQuote({ services, clients, pricing, currentSize, hasClient, onApply, onPdf, busy }: {
+export function VoiceQuote({ services, clients, pricing, currentSize, hasClient, onApply, onPdf, busy, initialText = "" }: {
+  initialText?: string;
   services: Service[]; clients: ClientRow[]; pricing: PricingData | null; currentSize?: VehicleSize; hasClient: boolean;
   onApply: (value: VoiceApply) => void; onPdf: () => void; busy: boolean;
 }) {
-  const supported = useSyncExternalStore(noop, () => Boolean(recognitionClass()), () => null);
-  const [listening, setListening] = useState(false);
-  const [text, setText] = useState(""), [interim, setInterim] = useState("");
-  const [result, setResult] = useState<VoiceQuote | null>(null);
+  const speech = useSpeech((t) => build(t), initialText);
+  const { supported, listening, text, interim, setText, start: startListening, stop } = speech;
   const [picked, setPicked] = useState<number | null>(null);
   const [registering, setRegistering] = useState<"" | "client" | "vehicle">("");
   const { reloadClients } = useGestao();
-  const rec = useRef<Recognition | null>(null), want = useRef(false), base = useRef(""), session = useRef("");
-
-  useEffect(() => () => { want.current = false; rec.current?.abort(); }, []);
+  const [result, setResult] = useState<VoiceQuote | null>(null);
+  // Veio do assistente (já falado): monta assim que o catálogo e os preços estiverem prontos.
+  const auto = useRef(Boolean(initialText));
+  const ready = services.length > 0 && Boolean(pricing);
+  useEffect(() => {
+    if (!auto.current || !ready) return;
+    auto.current = false;
+    const t = setTimeout(() => build(initialText), 0);
+    return () => clearTimeout(t);
+  });
 
   function build(transcript: string, clientOverride?: number) {
     if (!transcript.trim()) return;
@@ -58,34 +51,7 @@ export function VoiceQuote({ services, clients, pricing, currentSize, hasClient,
     onApply({ draft: voiceDraft(parsed, services, pricing), clientId: parsed.client?.id ?? null, vehicleId: parsed.client ? parsed.vehicleId : null });
   }
 
-  function start() {
-    const Klass = recognitionClass();
-    if (!Klass) return;
-    const r = new Klass();
-    r.lang = "pt-BR"; r.continuous = true; r.interimResults = true;
-    base.current = ""; session.current = ""; setText(""); setInterim(""); setResult(null);
-    r.onresult = (e) => {
-      let finals = "", partial = "";
-      for (let i = 0; i < e.results.length; i++) { const piece = e.results[i][0].transcript; if (e.results[i].isFinal) finals += ` ${piece}`; else partial += ` ${piece}`; }
-      session.current = finals.trim();
-      setText(`${base.current} ${session.current}`.trim()); setInterim(partial.trim());
-    };
-    r.onerror = (e) => {
-      if (e.error === "no-speech" || e.error === "aborted") return;
-      want.current = false; setListening(false);
-      toast.error(e.error === "not-allowed" || e.error === "service-not-allowed" ? "Permita o uso do microfone para o site da MS." : e.error === "network" ? "O reconhecimento de voz precisa de internet." : "Não consegui ouvir. Tente de novo ou digite.");
-    };
-    // No Android a escuta para sozinha depois de um silêncio: continua até você tocar em Pronto.
-    r.onend = () => {
-      base.current = `${base.current} ${session.current}`.trim(); session.current = "";
-      if (want.current) { try { r.start(); return; } catch { /* segue para encerrar */ } }
-      setListening(false); setInterim("");
-      build(base.current);
-    };
-    rec.current = r; want.current = true;
-    try { r.start(); setListening(true); } catch { want.current = false; toast.error("Não consegui ligar o microfone."); }
-  }
-  function stop() { want.current = false; rec.current?.stop(); }
+  function start() { setResult(null); startListening(); }
 
   /** Cadastrou o cliente (ou o carro) pela fala: seleciona no orçamento, com o porte do carro. */
   async function registered(clientId: number, vehicleId?: number) {
@@ -125,7 +91,7 @@ export function VoiceQuote({ services, clients, pricing, currentSize, hasClient,
 
     {(listening || interim) && <p className="text-xs font-medium text-red-700">Ouvindo… pode falar à vontade, pausas não atrapalham.</p>}
     <div className="space-y-2">
-      <Textarea rows={3} value={interim ? `${text} ${interim}`.trim() : text} onChange={(e) => setText(e.target.value)} readOnly={listening} aria-label="O que foi falado"
+      <Textarea rows={3} value={speech.shown} onChange={(e) => setText(e.target.value)} readOnly={listening} aria-label="O que foi falado"
         placeholder="Ex.: pro seu Moacir, Hilux, detalhada com cristalização do para-brisa e descontaminação da pintura, dez de desconto" className="bg-white" />
       {!listening && text.trim() && <Button type="button" variant="outline" size="sm" onClick={() => build(text)}><Wand2 />{result ? "Montar de novo com o texto corrigido" : "Montar orçamento com este texto"}</Button>}
     </div>

@@ -28,6 +28,7 @@ import { SettingsView } from "@/components/settings";
 import { InvoicesView } from "@/components/invoices";
 import { CalculatorView } from "@/components/quick-calculator";
 import { BalanceView } from "@/components/balance";
+import { VoiceAssistant } from "@/components/voice-assistant";
 import { InstallApp, InstallMenuButton } from "@/components/install-app";
 import { ProductsView } from "@/components/products";
 import { ProfitsView } from "@/components/profits";
@@ -415,6 +416,7 @@ export function Dashboard() {
       {view === "services" ? <ServiceCatalog services={services} loading={catalogLoading} error={catalogError} onReload={reloadServices} /> : view === "clients" ? (operationsLoading ? <p>Carregando clientes...</p> : <ClientsView />) : view === "products" ? (operationsLoading ? <p>Carregando estoque...</p> : <ProductsView />) : view === "profits" ? <ProfitsView /> : view === "pricing" ? <PricingView /> : view === "program" ? <ProgramView /> : view === "overview" ? <OverviewView /> : view === "agenda" ? <AgendaView onLegacyAdd={(date) => openDialog("appointments", date)} /> : view === "workorders" ? <WorkOrdersView /> : view === "inspections" ? <InspectionsView /> : view === "finance" ? <FinanceView onNewExpense={() => openDialog("expenses")} /> : view === "invoices" ? <InvoicesView /> : view === "calculator" ? <CalculatorView /> : view === "balance" ? <BalanceView /> : view === "settings" ? <SettingsView /> : loading && Object.values(data).every((items) => items.length === 0) ? <div className="grid min-h-[60vh] place-items-center"><div className="text-center"><LoaderCircle className="mx-auto size-7 animate-spin text-red-600" /><p className="mt-3 text-sm text-neutral-500">Carregando sua gestão...</p></div></div> : view === "quotes" ? <QuotesView /> : <RecordsView resource={view} data={data} onOpen={(date) => openDialog(view, date)} onChanged={loadData} onDelete={deleteRecord} />}
     </div></main>
 
+    <VoiceAssistant />
     <MobileNav view={view} onNavigate={(id) => navigate(id)} onMore={() => setMobileMenu(true)} />
     <RecordDialog key={`${dialogResource}-${dialogOpen ? "open" : "closed"}`} resource={dialogResource} open={dialogOpen} onOpenChange={setDialogOpen} onCreated={loadData} services={services} catalogLoading={catalogLoading} catalogError={catalogError} presetDate={presetDate} />
     <InstallApp />
