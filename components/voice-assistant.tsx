@@ -11,7 +11,7 @@ import { useSpeech } from "@/components/use-speech";
 import { TrackingNotify } from "@/components/tracking";
 import { defaultDuration, startNow } from "@/components/quotes";
 import { addDays, brl, dateBR, errorMessage, hhmm, localToday, ops, paymentLabels, plateLabel, read, vehicleName, whatsappLink, workOrderLabel, type AppointmentRow, type ClientRow, type Overview, type QuoteDetail, type Report, type WorkOrderDetail, type WorkOrderRow } from "@/lib/gestao";
-import { findClients, parseCommand, periodRange, pickWorkOrder, stepsTo, type Command, type OsRow, type OsStep, type Who } from "@/lib/voice-assistant-rules";
+import { commandIntent, findClients, intentLabel, intents, parseAs, parseCommand, periodRange, pickWorkOrder, stepsTo, type Command, type OsRow, type OsStep, type Who } from "@/lib/voice-assistant-rules";
 import { ClientForm, VehicleForm } from "@/components/pickers";
 import { normalizeSpeech, parseVoiceQuote, voiceDraft, type VoiceQuote } from "@/lib/voice-quote-rules";
 import { calculateQuoteDraft } from "@/lib/quote-calculator";
@@ -20,7 +20,8 @@ import { sitePath } from "@/lib/site-path";
 import { usePricing } from "@/components/sales";
 import { PixChargeButton } from "@/components/pix";
 import { opsMutate, useOperations } from "@/components/operations-shared";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, rpc } from "@/lib/api-client";
+import { classify, decideGuess, learnedMatch, seedExamples, type Example } from "@/lib/voice-learning";
 import type { Expense, Income } from "@/lib/types";
 import type { Product } from "@/lib/operations";
 
@@ -53,6 +54,7 @@ type Plan =
   | { kind: "stock"; product: Product | null; options: Product[]; c: Extract<Command, { kind: "stock_in" }> }
   | { kind: "quote_act"; detail: QuoteDetail; action: "approve" | "refuse" }
   | { kind: "help" }
+  | { kind: "suggest"; text: string; options: string[]; all?: boolean }
   | { kind: "error"; text: string };
 
 export function VoiceAssistant() {
@@ -65,14 +67,37 @@ export function VoiceAssistant() {
   const speech = useSpeech((t) => void understand(t));
   const looksLikeQuote = (t: string) => parseVoiceQuote(t, { services, clients, pricing: pricing ?? null }).items.length > 0;
 
-  async function understand(text: string) {
+  /** Frases que você já ensinou (ficam no banco da MS). */
+  const [learned, setLearned] = useState<Example[] | null>(null);
+  const [guessed, setGuessed] = useState<{ text: string; intent: string; how: "regra" | "aprendido" | "parecido" | "escolhido" } | null>(null);
+  async function loadLearned() { if (learned) return learned; try { const rows = await rpc<Example[]>("ms_voice", { p_action: "list", p_data: {} }); setLearned(rows); return rows; } catch { setLearned([]); return []; } }
+  async function teach(text: string, intent: string) {
+    const phrase = normalizeSpeech(text).slice(0, 300);
+    try { await rpc("ms_voice", { p_action: "learn", p_data: { phrase, intent } }); setLearned((l) => [{ phrase, intent }, ...(l ?? []).filter((x) => x.phrase !== phrase)]); toast.success("Aprendi. Da próxima vez já entendo."); } catch (e) { toast.error(errorMessage(e)); }
+  }
+  const clientNames = () => new Set(clients.flatMap((c) => normalizeSpeech(c.name).split(" ").filter((w) => w.length > 2)));
+
+  async function understand(text: string, forced?: string) {
     if (!text.trim()) return;
     setPlan(null); setDone(null);
-    const c: Command = parseCommand(text, new Date(), looksLikeQuote);
+    const known = await loadLearned();
+    let c: Command, how: "regra" | "aprendido" | "parecido" | "escolhido" = "regra";
+    const learnedIntent = forced ? null : learnedMatch(text, known, clientNames());
+    if (forced) { c = parseAs(forced, text); how = "escolhido"; void teach(text, forced); }
+    else if (learnedIntent) { c = parseAs(learnedIntent, text); how = "aprendido"; }
+    else {
+      c = parseCommand(text, new Date(), looksLikeQuote);
+      if (c.kind === "unknown") {
+        const g = decideGuess(classify(text, [...known, ...seedExamples], clientNames()));
+        if (g.use) { c = parseAs(g.use, text); how = "parecido"; }
+        else { setPlan({ kind: "suggest", text, options: g.suggestions.map((x) => x.intent) }); return; }
+      }
+    }
+    setGuessed({ text, intent: commandIntent(c), how });
     try {
       if (c.kind === "quote") { setOpen(false); navigate("quotes", { new: 1, fala: c.text }); return; }
       if (c.kind === "go") { setOpen(false); navigate(c.view, c.params ?? {}); toast.success(`Abrindo ${c.label}.`); return; }
-      if (c.kind === "unknown") { setPlan({ kind: "error", text: "Não entendi o pedido. Tente: “cliente Wagner”, “cadastra o cliente João, telefone…”, “inicia a OS do orçamento 5”, “finaliza o carro do pátio”, “o que eu tenho amanhã?”, “quanto recebi hoje?” ou fale um orçamento." }); return; }
+      if (c.kind === "unknown") { setPlan({ kind: "suggest", text, options: [] }); return; }
       if (c.kind === "start_quote") { setPlan(await planQuote(c.quoteId)); return; }
       if (c.kind === "help") { setPlan({ kind: "help" }); return; }
       if (c.kind === "quote_action") {
@@ -298,7 +323,7 @@ if (plan.kind === "schedule_new") {
   }
 
   function openOs(id?: number) { if (!id) return; setOpen(false); navigate("workorders", { open: id }); }
-  function reset() { setPlan(null); setDone(null); speech.setText(""); }
+  function reset() { setPlan(null); setDone(null); setGuessed(null); speech.setText(""); }
 
   return <>
     <button type="button" aria-label="Assistente por voz" onClick={() => { reset(); setOpen(true); }}
@@ -316,6 +341,16 @@ if (plan.kind === "schedule_new") {
         {!speech.listening && speech.text.trim() && !plan && !done && <Button type="button" variant="outline" size="sm" onClick={() => void understand(speech.text)}><Wand2 />Fazer este pedido</Button>}
 
         {plan?.kind === "error" && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{plan.text}</p>}
+        {plan?.kind === "suggest" && <Card icon={<Wand2 className="size-4" />} title={plan.options.length && !plan.all ? "Você quis dizer…?" : "O que você quer fazer?"}>
+          <p className="text-neutral-600">Toque na ação certa. Eu guardo essa frase e da próxima vez já entendo.</p>
+          {!plan.all && plan.options.length > 0 && <div className="grid gap-2">{plan.options.map((id) => <button key={id} type="button" onClick={() => void understand(plan.text, id)} className="flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-white p-3 text-left font-medium hover:border-neutral-300">{intentLabel(id)}<ArrowRight className="size-4" /></button>)}</div>}
+          {(plan.all || !plan.options.length) ? <div className="max-h-[45vh] space-y-3 overflow-y-auto">{[...new Set(intents.map((i) => i.group))].map((g) => <div key={g}><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">{g}</p><div className="flex flex-wrap gap-1.5">{intents.filter((i) => i.group === g).map((i) => <button key={i.id} type="button" onClick={() => void understand(plan.text, i.id)} className="rounded-full border border-neutral-200 bg-white px-2.5 py-1 text-xs">{i.label}</button>)}</div></div>)}</div>
+            : <Button variant="ghost" size="sm" onClick={() => setPlan({ ...plan, all: true })}>Outra coisa…</Button>}
+        </Card>}
+        {plan && plan.kind !== "suggest" && guessed && <div className="flex items-center justify-between gap-2 text-xs text-neutral-500">
+          <span>{guessed.how === "aprendido" ? "Entendi pelo que você me ensinou" : guessed.how === "parecido" ? "Entendi pela frase mais parecida" : guessed.how === "escolhido" ? "Aprendido" : "Entendi"}: <b>{intentLabel(guessed.intent)}</b></span>
+          {guessed.how !== "escolhido" && <button type="button" className="font-medium text-red-700 underline-offset-2 hover:underline" onClick={() => setPlan({ kind: "suggest", text: guessed.text, options: classify(guessed.text, [...(learned ?? []), ...seedExamples], clientNames()).map((g) => g.intent).filter((i) => i !== guessed.intent).slice(0, 3) })}>Não era isso</button>}
+        </div>}
 
         {plan?.kind === "start_quote" && <Card icon={<Play className="size-4" />} title={`Iniciar orçamento nº ${plan.detail.quote.id}`}>
           <p className="font-semibold">{plan.detail.quote.client}</p>

@@ -108,7 +108,7 @@ const filler = new Set(("cliente clientes procura procurar procure busca buscar 
   "recebi recebido pagou pago paguei acertou quitou caiu fez mandou gera gerar gere cobra cobrar cobranca pix reais real conto dinheiro cartao " +
   "agenda agendar agende marca marcar marque reserva reservar horario horarios atendimento marcado pras pelas umas as " +
   "amanha ontem depois segunda terca quarta quinta sexta sabado domingo feira dia meia manha noite meio " +
-  "anota anotar anote observacao ocorrencia reclamou reclamacao garantia vistoria fazer faz inicia iniciar comeca comecar").split(" "));
+  "anota anotar anote observacao ocorrencia reclamou reclamacao garantia vistoria fazer faz inicia iniciar comeca comecar lanca lancar lance deixa deixar bora vamos ta to tava").split(" "));
 
 /** Nome falado depois de tirar comando, placa, telefone e carro (até 4 palavras, aceitando "da", "dos"...). */
 export function nameFromSpeech(transcript: string): string {
@@ -164,7 +164,7 @@ export function spokenMoney(text: string): number | null {
     .replace(/ (?:as|pras|pelas|umas) \d{1,2}(?:[:h.]\d{2})?(?: e (?:meia|\d{1,2}))?(?: (?:horas?|h))? /g, " ")
     .replace(/ \d{1,2}(?:[:h]\d{2}| horas?) /g, " ").replace(/ dia \d{1,2} /g, " ").replace(/ (?:19|20)\d{2} /g, " ");
   const m = t.match(/ (\d+(?:\.\d{1,2})?) (?:reais|real|conto|contos|pila) /)
-    ?? t.match(/ (?:de|por|foi|deu|custou|paguei|gastei|recebi|pagou|valor|cobra|cobrar|total|me deu|mandou|caiu) (\d+(?:\.\d{1,2})?) /);
+    ?? t.match(/ (?:de|por|foi|deu|custou|paguei|gastei|recebi|pagou|valor|cobra|cobrar|total|me deu|mandou|caiu|acertou|quitou|deixou|abasteci|recebido) (\d+(?:\.\d{1,2})?) /);
   if (!m) return null;
   const v = Math.round(Number(m[1]) * 100);
   return v > 0 && v <= 100_000_000 ? v : null;
@@ -300,7 +300,8 @@ export function parseCommand(transcript: string, today = new Date(), looksLikeQu
   if (has(/\bvistoria\b/) && has(/\b(nova|novo|faz|fazer|abre|abrir|comeca|comecar|inicia|iniciar|cria|criar|registra|registrar)\b/)) return { kind: "inspection_new", who: whoOf(transcript.replace(/vistoria/gi, " ")) };
 
   // cadastrar cliente ou carro
-  const register = has(/\b(cadastra|cadastrar|cadastre|cadastro novo|novo cadastro|registra|registrar|registre|adiciona|adicionar|adicione|inclui|incluir|salva|salvar|cria|criar|coloca|colocar|bota|botar|novo cliente|nova cliente|cliente novo|cliente nova)\b/);
+  const register = has(/\b(cadastra|cadastrar|cadastre|cadastro novo|novo cadastro|registra|registrar|registre|adiciona|adicionar|adicione|novo cliente|nova cliente|cliente novo|cliente nova)\b/)
+    || (has(/\b(inclui|incluir|salva|salvar|cria|criar|coloca|colocar|bota|botar)\b/) && (has(/\b(cliente|carro|veiculo|moto|telefone|placa|contato|cadastro)\b/) || Boolean(carTextFromSpeech(transcript))));
   if (register && !has(/\b(orcamento|servico|despesa|gasto|execucao|executar|lavar|lavando|patio|pronto|finaliza|agenda|agendar|horario)\b/)) {
     const who = whoOf(transcript), carText = carTextFromSpeech(transcript);
     const newPerson = has(/\b(cliente novo|novo cliente|nova cliente|cliente nova|cadastra o cliente|cadastrar o cliente|cadastra a cliente|cadastrar a cliente|cadastra cliente|cadastrar cliente)\b/);
@@ -403,7 +404,10 @@ export function findClients<T extends ClientLite>(clients: T[], who: Who): T[] {
   if (all.length) return all;
   // "Wagner" falado, "Wágner" ou "Vagner" cadastrado: aceita uma letra de diferença no primeiro nome
   const close = (a: string, b: string) => a === b || (Math.abs(a.length - b.length) <= 1 && a.length > 3 && editDistance(a, b) <= 1);
-  return clients.filter((c) => close(nameWords(c)[0] ?? "", words[0]) && words.slice(1).every((w) => nameWords(c).includes(w)));
+  const fuzzy = clients.filter((c) => close(nameWords(c)[0] ?? "", words[0]) && words.slice(1).every((w) => nameWords(c).includes(w)));
+  if (fuzzy.length) return fuzzy;
+  // falou outras palavras junto ("caderno do Moacir"): vale o cliente de qualquer palavra que bata com o nome
+  return words.length > 1 ? clients.filter((c) => words.some((w) => w.length > 3 && nameWords(c).includes(w))) : [];
 }
 
 function editDistance(a: string, b: string) {
@@ -411,4 +415,92 @@ function editDistance(a: string, b: string) {
   for (let j = 1; j <= b.length; j++) dp[0][j] = j;
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
   return dp[a.length][b.length];
+}
+
+/* ------------------- pedir como uma ação escolhida ------------------- */
+/** Ações que o assistente sabe fazer, com o nome que aparece no "Você quis dizer…?". */
+export const intents: { id: string; label: string; group: string }[] = [
+  { id: "quote", label: "Fazer um orçamento", group: "Orçamento" },
+  { id: "start_quote", label: "Iniciar a OS de um orçamento (pelo número)", group: "Orçamento" },
+  { id: "quote_action:approve", label: "Aprovar um orçamento", group: "Orçamento" },
+  { id: "quote_action:refuse", label: "Recusar um orçamento", group: "Orçamento" },
+  { id: "quote_action:send", label: "Mandar um orçamento pro cliente", group: "Orçamento" },
+  { id: "quote_action:pdf", label: "PDF de um orçamento", group: "Orçamento" },
+  { id: "os:recebido", label: "Recebi o carro", group: "Ordem de serviço" },
+  { id: "os:em_execucao", label: "Começar o serviço", group: "Ordem de serviço" },
+  { id: "os:concluido", label: "Finalizar o serviço (pronto) e avisar", group: "Ordem de serviço" },
+  { id: "os:entregue", label: "Carro entregue", group: "Ordem de serviço" },
+  { id: "os_note", label: "Anotar na OS", group: "Ordem de serviço" },
+  { id: "inspection_new", label: "Nova vistoria", group: "Ordem de serviço" },
+  { id: "client_find", label: "Procurar cliente", group: "Clientes" },
+  { id: "client_new", label: "Cadastrar cliente", group: "Clientes" },
+  { id: "vehicle_new", label: "Cadastrar carro de um cliente", group: "Clientes" },
+  { id: "client_contact", label: "Telefone / WhatsApp de cliente", group: "Clientes" },
+  { id: "schedule_new", label: "Agendar", group: "Agenda" },
+  { id: "schedule_move", label: "Remarcar horário", group: "Agenda" },
+  { id: "schedule_cancel", label: "Cancelar horário", group: "Agenda" },
+  { id: "schedule_confirm", label: "Confirmar horário", group: "Agenda" },
+  { id: "agenda", label: "Ver a agenda do dia", group: "Agenda" },
+  { id: "payment_in", label: "Recebi um pagamento", group: "Dinheiro" },
+  { id: "expense", label: "Lançar despesa (já paga)", group: "Dinheiro" },
+  { id: "expense_pending", label: "Lançar conta a pagar", group: "Dinheiro" },
+  { id: "bill_paid", label: "Paguei uma conta", group: "Dinheiro" },
+  { id: "pix", label: "Gerar cobrança Pix", group: "Dinheiro" },
+  { id: "money:recebido", label: "Quanto recebi", group: "Dinheiro" },
+  { id: "money:receber", label: "Quanto tenho a receber", group: "Dinheiro" },
+  { id: "money:despesas", label: "Quanto gastei", group: "Dinheiro" },
+  { id: "money:resultado", label: "Como está o mês (resultado)", group: "Dinheiro" },
+  { id: "money:pagar", label: "Contas a pagar", group: "Dinheiro" },
+  { id: "stock_in", label: "Entrada no estoque", group: "Estoque" },
+  ...screens.filter(([, v], i, a) => a.findIndex(([, w]) => w === v) === i).map(([, view, label]) => ({ id: `go:${view}`, label: `Abrir ${label}`, group: "Telas" })),
+  { id: "help", label: "O que o assistente sabe fazer", group: "Ajuda" },
+];
+export const intentLabel = (id: string) => intents.find((i) => i.id === id)?.label ?? id;
+
+/** O nome da ação de um pedido entendido (para aprender quando você corrige). */
+export function commandIntent(c: Command): string {
+  switch (c.kind) {
+    case "os_step": return c.alsoStart ? "os:em_execucao" : `os:${c.to}`;
+    case "money": return `money:${c.what}`;
+    case "go": return `go:${c.view}`;
+    case "quote_action": return c.action === "open" ? "quote" : `quote_action:${c.action}`;
+    case "expense": return c.pending ? "expense_pending" : "expense";
+    case "unknown": return "";
+    default: return c.kind;
+  }
+}
+
+/** Lê a fala como a ação escolhida, aproveitando nome, data, hora, valor, placa... que estiverem nela. */
+export function parseAs(intent: string, transcript: string, today = new Date()): Command {
+  const text = normalizeSpeech(transcript), tokens = text.split(" ").filter(Boolean);
+  const [kind, sub] = intent.split(":");
+  const who = whoOf(transcript), when = spokenDate(text, today), at = spokenTime(text);
+  const amount = spokenMoney(text), method = spokenMethod(text) || "pix";
+  const num = text.match(/\b(\d{1,6})\b/);
+  switch (kind) {
+    case "quote": return { kind: "quote", text: transcript };
+    case "start_quote": return num ? { kind: "start_quote", quoteId: Number(num[1]) } : { kind: "unknown", text: transcript };
+    case "quote_action": return num ? { kind: "quote_action", quoteId: Number(num[1]), action: sub as "approve" } : { kind: "unknown", text: transcript };
+    case "os": return { kind: "os_step", to: sub as OsStep, target: readTarget(text, tokens) };
+    case "os_note": { const c = parseCommand(`anota ${transcript}`, today); return c.kind === "os_note" ? c : { kind: "os_note", target: readTarget(text, tokens), note: "observacao", text: transcript }; }
+    case "inspection_new": return { kind: "inspection_new", who };
+    case "client_find": return { kind: "client_find", who, carText: carTextFromSpeech(transcript) };
+    case "client_new": return { kind: "client_new", who, carText: carTextFromSpeech(transcript) };
+    case "vehicle_new": return { kind: "vehicle_new", who, carText: carTextFromSpeech(transcript) };
+    case "client_contact": return { kind: "client_contact", who, whatsapp: /\b(zap|whatsapp|wpp|mensagem|msg)\b/.test(text) };
+    case "schedule_new": { const d = when ?? { date: iso(today), label: "hoje" }; return { kind: "schedule_new", text: transcript, date: d.date, dateLabel: d.label, time: at }; }
+    case "schedule_move": return { kind: "schedule_move", who, date: when?.date ?? "", dateLabel: when?.label ?? "", time: at };
+    case "schedule_cancel": return { kind: "schedule_cancel", who, date: when?.date ?? "" };
+    case "schedule_confirm": return { kind: "schedule_confirm", who, date: when?.date ?? "" };
+    case "agenda": { const d = when ?? { date: iso(today), label: "hoje" }; return { kind: "agenda", date: d.date, label: d.label }; }
+    case "payment_in": return { kind: "payment_in", who: whoOf(transcript.replace(/\b(pix|dinheiro|cart[aã]o|reais|real)\b/gi, " ")), amountCents: amount, method };
+    case "expense": case "expense_pending": return amount ? { kind: "expense", description: withAccents(expenseDescription(text), transcript), category: expenseCategory(text), amountCents: amount, method, pending: kind === "expense_pending", date: kind === "expense_pending" && when ? when.date : iso(today) } : { kind: "unknown", text: transcript };
+    case "bill_paid": return { kind: "bill_paid", description: withAccents(expenseDescription(text), transcript), method };
+    case "pix": return { kind: "pix", who: whoOf(transcript.replace(/\bpix\b/gi, " ")), amountCents: amount, quoteId: /orcamento/.test(text) && num ? Number(num[1]) : null };
+    case "money": { const period: Period = /\bontem\b/.test(text) ? "ontem" : /\bsemana\b/.test(text) ? "semana" : /\bmes passado\b/.test(text) ? "mes_passado" : /\bmes\b/.test(text) || sub === "resultado" ? "mes" : "hoje"; return { kind: "money", what: sub as "recebido", period }; }
+    case "stock_in": { const c = parseCommand(`chegou ${transcript}`, today); return c.kind === "stock_in" ? c : { kind: "unknown", text: transcript }; }
+    case "go": { const s = screens.find(([, v]) => v === sub); return s ? { kind: "go", view: s[1], label: s[2] } : { kind: "unknown", text: transcript }; }
+    case "help": return { kind: "help" };
+    default: return { kind: "unknown", text: transcript };
+  }
 }

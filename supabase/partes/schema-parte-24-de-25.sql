@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 24 de 24. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 24 de 25. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — CARRO PROTEGIDO: MÊS PAGO ADIANTADO.
 -- O participante escolhe pagar a cada lavagem (ex.: semanal R$ 55) ou deixar o mês pago (ex.: R$ 50 por lavagem, R$ 200 no mês).
