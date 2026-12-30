@@ -57,11 +57,13 @@ type Plan =
   | { kind: "suggest"; text: string; options: string[]; all?: boolean }
   | { kind: "error"; text: string };
 
-export function VoiceAssistant() {
+/** O assistente só é carregado no primeiro toque no microfone (deixa o app abrir mais rápido). */
+export default function VoiceAssistant({ openSignal }: { openSignal: number }) {
   const { services, clients, navigate, bump, reloadClients } = useGestao();
   const pricing = usePricing().data;
   const { data: opsData, products } = useOperations();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
+  const [seen, setSeen] = useState(openSignal);
   const [plan, setPlan] = useState<Plan | null>(null), [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ text: string; detail?: WorkOrderDetail; appointmentId?: number } | null>(null);
   const speech = useSpeech((t) => void understand(t));
@@ -70,6 +72,7 @@ export function VoiceAssistant() {
   /** Frases que você já ensinou (ficam no banco da MS). */
   const [learned, setLearned] = useState<Example[] | null>(null);
   const [guessed, setGuessed] = useState<{ text: string; intent: string; how: "regra" | "aprendido" | "parecido" | "escolhido" } | null>(null);
+  if (seen !== openSignal) { setSeen(openSignal); setOpen(true); setPlan(null); setDone(null); setGuessed(null); }
   async function loadLearned() { if (learned) return learned; try { const rows = await rpc<Example[]>("ms_voice", { p_action: "list", p_data: {} }); setLearned(rows); return rows; } catch { setLearned([]); return []; } }
   async function teach(text: string, intent: string) {
     const phrase = normalizeSpeech(text).slice(0, 300);
@@ -326,10 +329,6 @@ if (plan.kind === "schedule_new") {
   function reset() { setPlan(null); setDone(null); setGuessed(null); speech.setText(""); }
 
   return <>
-    <button type="button" aria-label="Assistente por voz" onClick={() => { reset(); setOpen(true); }}
-      className="fixed bottom-24 right-4 z-30 grid size-14 place-items-center rounded-full bg-neutral-950 text-white shadow-lg shadow-black/25 transition active:scale-95 lg:bottom-6 lg:right-6">
-      <Mic className="size-6" />
-    </button>
     <Modal open={open} onOpenChange={(o) => { if (!o && speech.listening) speech.stop(); setOpen(o); }} title="Assistente MS" description="Fale o que precisa. Nada é feito sem você confirmar.">
       <div className="space-y-3">
         {speech.supported !== false ? <Button type="button" onClick={() => speech.listening ? speech.stop() : (reset(), speech.start())} disabled={busy}

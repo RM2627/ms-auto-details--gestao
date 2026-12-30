@@ -16,25 +16,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { ClientsView } from "@/components/clients";
 import { GestaoProvider } from "@/components/gestao-context";
 import { OverviewView } from "@/components/overview";
-import { QuotesView } from "@/components/quotes";
-import { AgendaView } from "@/components/agenda";
-import { WorkOrdersView } from "@/components/work-orders-view";
-import { InspectionsView } from "@/components/inspections";
-import { FinanceView } from "@/components/finance";
-import { SettingsView } from "@/components/settings";
-import { InvoicesView } from "@/components/invoices";
-import { CalculatorView } from "@/components/quick-calculator";
-import { BalanceView } from "@/components/balance";
-import { VoiceAssistant } from "@/components/voice-assistant";
+import { VoiceAssistantButton } from "@/components/voice-assistant-button";
 import { AppLock } from "@/components/app-lock";
 import { InstallApp, InstallMenuButton } from "@/components/install-app";
-import { ProductsView } from "@/components/products";
-import { ProfitsView } from "@/components/profits";
-import { PricingView } from "@/components/pricing";
-import { ProgramView } from "@/components/program";
 import { WorkOrderButton } from "@/components/work-orders";
 import { AppointmentCalendar } from "@/components/appointment-calendar";
 import { OperationsContext, opsGet, useOperations } from "@/components/operations-shared";
@@ -49,6 +35,24 @@ import type { Appointment, DashboardData, Expense, Income, Quote, ResourceName }
 import { apiFetch } from "@/lib/api-client";
 import { signOut } from "@/lib/api-client";
 import { sitePath } from "@/lib/site-path";
+
+import dynamic from "next/dynamic";
+const ClientsView = dynamic(() => import("@/components/clients").then((x) => x.ClientsView), { ssr: false, loading: ViewLoading });
+const QuotesView = dynamic(() => import("@/components/quotes").then((x) => x.QuotesView), { ssr: false, loading: ViewLoading });
+const AgendaView = dynamic(() => import("@/components/agenda").then((x) => x.AgendaView), { ssr: false, loading: ViewLoading });
+const WorkOrdersView = dynamic(() => import("@/components/work-orders-view").then((x) => x.WorkOrdersView), { ssr: false, loading: ViewLoading });
+const InspectionsView = dynamic(() => import("@/components/inspections").then((x) => x.InspectionsView), { ssr: false, loading: ViewLoading });
+const FinanceView = dynamic(() => import("@/components/finance").then((x) => x.FinanceView), { ssr: false, loading: ViewLoading });
+const SettingsView = dynamic(() => import("@/components/settings").then((x) => x.SettingsView), { ssr: false, loading: ViewLoading });
+const InvoicesView = dynamic(() => import("@/components/invoices").then((x) => x.InvoicesView), { ssr: false, loading: ViewLoading });
+const CalculatorView = dynamic(() => import("@/components/quick-calculator").then((x) => x.CalculatorView), { ssr: false, loading: ViewLoading });
+const BalanceView = dynamic(() => import("@/components/balance").then((x) => x.BalanceView), { ssr: false, loading: ViewLoading });
+const ProductsView = dynamic(() => import("@/components/products").then((x) => x.ProductsView), { ssr: false, loading: ViewLoading });
+const ProfitsView = dynamic(() => import("@/components/profits").then((x) => x.ProfitsView), { ssr: false, loading: ViewLoading });
+const PricingView = dynamic(() => import("@/components/pricing").then((x) => x.PricingView), { ssr: false, loading: ViewLoading });
+const ProgramView = dynamic(() => import("@/components/program").then((x) => x.ProgramView), { ssr: false, loading: ViewLoading });
+/** Enquanto a tela é baixada pela primeira vez. */
+function ViewLoading() { return <div className="grid min-h-[40vh] place-items-center"><LoaderCircle className="size-7 animate-spin text-red-600" /></div>; }
 
 type View = "overview" | "agenda" | "calculator" | "balance" | "workorders" | "inspections" | "finance" | "invoices" | "settings" | "services" | "clients" | "products" | "profits" | "pricing" | "program" | ResourceName;
 
@@ -417,7 +421,7 @@ export function Dashboard() {
       {view === "services" ? <ServiceCatalog services={services} loading={catalogLoading} error={catalogError} onReload={reloadServices} /> : view === "clients" ? (operationsLoading ? <p>Carregando clientes...</p> : <ClientsView />) : view === "products" ? (operationsLoading ? <p>Carregando estoque...</p> : <ProductsView />) : view === "profits" ? <ProfitsView /> : view === "pricing" ? <PricingView /> : view === "program" ? <ProgramView /> : view === "overview" ? <OverviewView /> : view === "agenda" ? <AgendaView onLegacyAdd={(date) => openDialog("appointments", date)} /> : view === "workorders" ? <WorkOrdersView /> : view === "inspections" ? <InspectionsView /> : view === "finance" ? <FinanceView onNewExpense={() => openDialog("expenses")} /> : view === "invoices" ? <InvoicesView /> : view === "calculator" ? <CalculatorView /> : view === "balance" ? <BalanceView /> : view === "settings" ? <SettingsView /> : loading && Object.values(data).every((items) => items.length === 0) ? <div className="grid min-h-[60vh] place-items-center"><div className="text-center"><LoaderCircle className="mx-auto size-7 animate-spin text-red-600" /><p className="mt-3 text-sm text-neutral-500">Carregando sua gestão...</p></div></div> : view === "quotes" ? <QuotesView /> : <RecordsView resource={view} data={data} onOpen={(date) => openDialog(view, date)} onChanged={loadData} onDelete={deleteRecord} />}
     </div></main>
 
-    <VoiceAssistant />
+    <VoiceAssistantButton />
     <AppLock />
     <MobileNav view={view} onNavigate={(id) => navigate(id)} onMore={() => setMobileMenu(true)} />
     <RecordDialog key={`${dialogResource}-${dialogOpen ? "open" : "closed"}`} resource={dialogResource} open={dialogOpen} onOpenChange={setDialogOpen} onCreated={loadData} services={services} catalogLoading={catalogLoading} catalogError={catalogError} presetDate={presetDate} />
