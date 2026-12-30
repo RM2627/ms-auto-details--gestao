@@ -9,6 +9,7 @@ import { LoyaltySettingsPanel } from "@/components/loyalty";
 import { TrackingSettingsPanel } from "@/components/tracking";
 import { AssistantSettingsPanel } from "@/components/assistant";
 import { ComboSettingsPanel } from "@/components/combos";
+import { AppLockSettingsPanel } from "@/components/app-lock";
 import { useGestao } from "@/components/gestao-context";
 import { hhmm, ops, type Settings } from "@/lib/gestao";
 
@@ -45,6 +46,7 @@ export function SettingsView() {
   const { settings } = useGestao();
   return <div className="space-y-5">
     <PageHeader eyebrow="Empresa" title="Configurações" description="Dados da MS Auto Details usados nos documentos, no link do orçamento e na agenda." />
+    <AppLockSettingsPanel userLabel={settings?.email || "MS Auto Details"} />
     {settings ? <SettingsForm settings={settings} /> : <Loading />}
     {settings && <PixSettingsPanel />}
     {settings && <TaxSettingsPanel />}

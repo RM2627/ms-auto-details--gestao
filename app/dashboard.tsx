@@ -29,6 +29,7 @@ import { InvoicesView } from "@/components/invoices";
 import { CalculatorView } from "@/components/quick-calculator";
 import { BalanceView } from "@/components/balance";
 import { VoiceAssistant } from "@/components/voice-assistant";
+import { AppLock } from "@/components/app-lock";
 import { InstallApp, InstallMenuButton } from "@/components/install-app";
 import { ProductsView } from "@/components/products";
 import { ProfitsView } from "@/components/profits";
@@ -417,6 +418,7 @@ export function Dashboard() {
     </div></main>
 
     <VoiceAssistant />
+    <AppLock />
     <MobileNav view={view} onNavigate={(id) => navigate(id)} onMore={() => setMobileMenu(true)} />
     <RecordDialog key={`${dialogResource}-${dialogOpen ? "open" : "closed"}`} resource={dialogResource} open={dialogOpen} onOpenChange={setDialogOpen} onCreated={loadData} services={services} catalogLoading={catalogLoading} catalogError={catalogError} presetDate={presetDate} />
     <InstallApp />
