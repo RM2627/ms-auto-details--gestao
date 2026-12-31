@@ -1,4 +1,4 @@
--- MS AUTO DETAILS — PARTE 25 de 25. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
+-- MS AUTO DETAILS — PARTE 25 de 26. Execute EM ORDEM, cada parte numa consulta nova (New query), sem pular nenhuma.
 
 -- MS AUTO DETAILS — ASSISTENTE POR VOZ QUE APRENDE.
 -- Quando o assistente não entende (ou entende errado) e você escolhe a ação certa, a frase fica guardada aqui.

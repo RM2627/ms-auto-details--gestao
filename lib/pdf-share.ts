@@ -37,6 +37,7 @@ export async function sheetsToPdf(sheets: HTMLElement[], fileName: string): Prom
 
 /** O aparelho consegue compartilhar arquivo? (celular sim; a maioria dos computadores não) */
 export function canShareFiles() {
+  if (typeof window !== "undefined" && (window as Window & { MSNativo?: unknown }).MSNativo) return true; // app da MS (APK): o app abre o Compartilhar do Android
   try { return typeof navigator !== "undefined" && !!navigator.canShare && navigator.canShare({ files: [new File([""], "x.pdf", { type: "application/pdf" })] }); }
   catch { return false; }
 }

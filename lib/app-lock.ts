@@ -1,6 +1,8 @@
 /* Bloqueio por digital: usa a biometria do próprio celular (WebAuthn, a mesma das "chaves de acesso").
    A digital nunca sai do aparelho; o navegador só confirma que a pessoa dona do celular se identificou.
-   Fica guardado só neste aparelho (cada celular liga o seu). */
+   Fica guardado só neste aparelho (cada celular liga o seu). Dentro do app da MS (APK) usa a biometria do Android. */
+import { nativeApp, nativeBiometry } from "./native.ts";
+export const NATIVE_ID = "app-android";
 
 export type LockConfig = { enabled: boolean; credentialId: string; delayMinutes: number };
 const KEY = "ms-bloqueio-digital", ACTIVE = "ms-bloqueio-ultimo-uso";
@@ -26,11 +28,13 @@ const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 
 /** O celular tem digital (ou outro desbloqueio do aparelho) disponível para o site? */
 export async function biometryAvailable() {
+  const app = nativeApp(); if (app) { try { return app.biometryAvailable(); } catch { return false; } }
   try { return typeof PublicKeyCredential !== "undefined" && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch { return false; }
 }
 
 /** Liga: o celular pede a digital uma vez e guarda uma chave só para a MS neste aparelho. */
 export async function registerBiometry(label: string): Promise<string> {
+  if (nativeApp()) return NATIVE_ID;
   const cred = await navigator.credentials.create({ publicKey: {
     challenge: random(32), rp: { name: "MS Auto Details", id: location.hostname },
     user: { id: random(16), name: label || "MS Auto Details", displayName: "MS Auto Details — gestão" },
@@ -44,6 +48,7 @@ export async function registerBiometry(label: string): Promise<string> {
 
 /** Desbloqueia: o celular pede a digital (ou o PIN do aparelho) e confirma que foi a pessoa. */
 export async function verifyBiometry(credentialId: string): Promise<boolean> {
+  if (credentialId === NATIVE_ID) return nativeApp() ? nativeBiometry() : false;
   const cred = await navigator.credentials.get({ publicKey: {
     challenge: random(32), rpId: location.hostname, timeout: 60_000, userVerification: "required",
     allowCredentials: [{ type: "public-key", id: fromB64u(credentialId), transports: ["internal"] }],

@@ -2,6 +2,7 @@
 /* Microfone do próprio celular (reconhecimento de voz do Chrome, grátis): fala → texto. */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { installNativeSpeech } from "@/lib/native";
 
 type Recognition = {
   lang: string; continuous: boolean; interimResults: boolean;
@@ -11,6 +12,7 @@ type Recognition = {
 };
 function recognitionClass(): (new () => Recognition) | null {
   if (typeof window === "undefined") return null;
+  installNativeSpeech(); // dentro do app da MS (APK), usa o microfone do Android
   const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }

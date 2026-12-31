@@ -39,8 +39,9 @@ if (fresh) {
 
 let queue = Promise.resolve();
 const serial = (fn) => (queue = queue.then(fn, fn));
-const ARG_TYPES = { p_action: "text", p_data: "jsonb", p_month: "text", p_token: "uuid", p_decision: "text", p_area: "text" };
-const ALLOWED = new Set(["ms_is_admin", "ms_services", "ms_dashboard", "ms_query", "ms_mutate", "ms_public_quote", "ms_respond_quote", "ms_read", "ms_ops", "ms_catalog", "ms_public_catalog", "ms_invoices", "ms_pix", "ms_tax", "ms_sales", "ms_loyalty", "ms_tracking", "ms_public_work_order", "ms_client_photos", "ms_assistant", "ms_combos", "ms_pricing", "ms_program", "ms_public_program", "ms_voice"]);
+const ARG_TYPES = { p_action: "text", p_data: "jsonb", p_month: "text", p_token: "uuid", p_decision: "text", p_area: "text", p_since: "timestamptz" };
+const typeOf = (fn, n) => (fn === "ms_notify_feed" && n === "p_token" ? "text" : ARG_TYPES[n]);
+const ALLOWED = new Set(["ms_is_admin", "ms_services", "ms_dashboard", "ms_query", "ms_mutate", "ms_public_quote", "ms_respond_quote", "ms_read", "ms_ops", "ms_catalog", "ms_public_catalog", "ms_invoices", "ms_pix", "ms_tax", "ms_sales", "ms_loyalty", "ms_tracking", "ms_public_work_order", "ms_client_photos", "ms_assistant", "ms_combos", "ms_pricing", "ms_program", "ms_public_program", "ms_voice", "ms_notify_device", "ms_notify_feed"]);
 const tokens = new Map();
 
 function send(res, status, body, type = "application/json") {
@@ -85,7 +86,7 @@ http.createServer(async (req, res) => {
       const result = await serial(async () => {
         await asUser(uid);
         try {
-          const sql = `select ${fn}(${names.map((n, i) => `${n}=>$${i + 1}::${ARG_TYPES[n]}`).join(",")}) as r`;
+          const sql = `select ${fn}(${names.map((n, i) => `${n}=>$${i + 1}::${typeOf(fn, n)}`).join(",")}) as r`;
           return (await db.query(sql, names.map((n) => ARG_TYPES[n] === "jsonb" ? JSON.stringify(args[n]) : args[n]))).rows[0].r;
         } finally { await db.exec("reset role"); }
       });
