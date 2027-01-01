@@ -47,6 +47,7 @@ type Plan =
   | { kind: "appts"; action: "move" | "cancel" | "confirm"; list: AppointmentRow[]; date: string; time: string; title: string }
   | { kind: "receive"; client: { id: number | null; name: string }; incomes: Income[]; amountCents: number | null; method: string; pick: number | null }
   | { kind: "expense"; c: Extract<Command, { kind: "expense" }> }
+  | { kind: "sale"; c: Extract<Command, { kind: "sale" }>; clientId: number | null; amount: string; count: string }
   | { kind: "bill"; list: Expense[]; method: string }
   | { kind: "pix"; amountCents: number; reference: string; phone: string; clientName: string }
   | { kind: "note"; row: OsRow; note: string; text: string }
@@ -145,6 +146,15 @@ export default function VoiceAssistant({ openSignal }: { openSignal: number }) {
         const exact = c.amountCents ? pending.filter((i) => i.amountCents - (i.paidCents ?? 0) === c.amountCents) : pending;
         const list = exact.length ? exact : pending;
         setPlan({ kind: "receive", client: { id: person?.id ?? null, name: person?.name ?? c.who.name }, incomes: list.slice(0, 8), amountCents: c.amountCents, method: c.method, pick: list.length === 1 ? list[0].id : null });
+        return;
+      }
+      if (c.kind === "sale") {
+        // serviço do catálogo com o mesmo nome (para sugerir o preço quando não falou o valor)
+        const spoken = normalizeSpeech(c.service);
+        const svc = services.find((x) => normalizeSpeech(x.name) === spoken) ?? services.find((x) => spoken.length > 7 && normalizeSpeech(x.name).startsWith(spoken));
+        const people = c.who.name ? findClients(clients, c.who) : [];
+        const unit = c.unitCents ?? svc?.priceCents ?? null;
+        setPlan({ kind: "sale", c: { ...c, service: svc?.name ?? c.service }, clientId: people.length === 1 ? people[0].id : null, amount: unit ? (unit / 100).toFixed(2).replace(".", ",").replace(",00", "") : "", count: String(c.count) });
         return;
       }
       if (c.kind === "expense") { setPlan({ kind: "expense", c }); return; }
@@ -272,6 +282,14 @@ if (plan.kind === "schedule_new") {
         else if (plan.action === "confirm") await ops("appointment_confirm", { id: r.id });
         else { if (!r.workOrderNumber) await ops("work_order_open", { id: r.id }); await ops("work_order_status", { id: r.id, data: { status: "cancelado", note: "Cancelado pelo assistente de voz", force: true } }); }
         bump(); setDone({ text: plan.action === "move" ? `${r.client}: remarcado para ${dateBR(plan.date)} às ${plan.time}.` : plan.action === "confirm" ? `${r.client}: horário de ${dateBR(r.date)} às ${hhmm(r.time)} confirmado.` : `${r.client}: horário de ${dateBR(r.date)} às ${hhmm(r.time)} cancelado.` }); setPlan(null);
+      } else if (plan.kind === "sale") {
+        const unit = Math.round(Number(plan.amount.replace(/\./g, "").replace(",", ".")) * 100), n = Math.floor(Number(plan.count));
+        if (!unit || unit <= 0) throw new Error("Informe o valor de cada serviço.");
+        if (!n || n < 1 || n > 30) throw new Error("Quantidade entre 1 e 30.");
+        if (!plan.c.service.trim()) throw new Error("Informe o serviço.");
+        const person = plan.clientId ? clients.find((x) => x.id === plan.clientId) : null;
+        for (let i = 0; i < n; i++) await dataCall({ resource: "incomes", data: { date: plan.c.date, client: person?.name || plan.c.who.name || "Cliente avulso", clientId: person ? String(person.id) : "", service: plan.c.service.trim(), amountCents: unit, paymentMethod: plan.c.method, status: plan.c.paid ? "recebido" : "pendente", notes: "Serviço lançado pelo assistente de voz" } }, "POST");
+        bump(); setDone({ text: `Lançado: ${n} × ${plan.c.service} de ${brl(unit)} = ${brl(unit * n)} em ${dateBR(plan.c.date)} (${plan.c.paid ? `recebido no ${paymentLabels[plan.c.method] ?? plan.c.method}` : "a receber"}).` });
       } else if (plan.kind === "receive") {
         if (plan.pick) {
           const inc = plan.incomes.find((i) => i.id === plan.pick)!;
@@ -384,6 +402,7 @@ if (plan.kind === "schedule_new") {
             <li><b>Orçamento:</b> fale cliente, carro e serviços · “manda o orçamento 12”, “PDF do orçamento 12”, “aprova/recusa o orçamento 12”</li>
             <li><b>OS:</b> “inicia a OS do orçamento 12”, “recebi o carro do João”, “finaliza o carro do pátio”, “entreguei o carro da Maria”, “anota na OS do Moacir: …”</li>
             <li><b>Agenda:</b> “agenda o Moacir amanhã às 8 pra lavagem completa”, “remarca o Moacir pra sexta às 14”, “cancela/confirma o horário do Wagner”, “o que eu tenho amanhã?”</li>
+            <li><b>Serviço feito:</b> “lança 3 lavagens simples de 50 de ontem”, “lavei 2 carros hoje, 75 cada no Pix”, “lança uma completa do Wagner de 75, fiado”</li>
             <li><b>Dinheiro:</b> “recebi 80 do João no Pix”, “gastei 45 de shampoo”, “conta de água de 90 vence dia 10”, “paguei a conta de água”, “gera um Pix de 75 pro João”, “quanto recebi hoje?”</li>
             <li><b>Estoque e vistoria:</b> “chegou 5 litros de shampoo, paguei 80”, “nova vistoria do Moacir”</li>
             <li><b>Telas:</b> “abre o financeiro”, “abre a precificação”, “mostra os orçamentos aguardando”…</li>
@@ -429,6 +448,22 @@ if (plan.kind === "schedule_new") {
             {plan.amountCents ? <Confirm busy={busy} label="Lançar ganho" onConfirm={confirm} onCancel={reset} /> : <p className="text-amber-800">Fale o valor. Ex.: “recebi 80 do João no Pix”.</p>}
           </>}
         </Card>}
+
+        {plan?.kind === "sale" && (() => { const unit = Math.round(Number(plan.amount.replace(/\./g, "").replace(",", ".")) * 100) || 0, n = Math.floor(Number(plan.count)) || 0; const inp = "mt-1 block h-10 w-full rounded-md border bg-white px-2 text-sm text-neutral-900"; return <Card icon={<CircleDollarSign className="size-4" />} title={`Lançar serviço feito · ${plan.c.dateLabel}`}>
+          <label className="block text-xs text-neutral-500">Serviço<input list="ms-servicos-voz" className={inp} value={plan.c.service} onChange={(e) => setPlan({ ...plan, c: { ...plan.c, service: e.target.value } })} /></label>
+          <datalist id="ms-servicos-voz">{services.map((x) => <option key={x.id} value={x.name} />)}</datalist>
+          <div className="grid grid-cols-3 gap-2">
+            <label className="text-xs text-neutral-500">Carros<input inputMode="numeric" className={inp} value={plan.count} onChange={(e) => setPlan({ ...plan, count: e.target.value.replace(/\D/g, "").slice(0, 2) })} /></label>
+            <label className="text-xs text-neutral-500">Valor cada (R$)<input inputMode="decimal" className={inp} value={plan.amount} onChange={(e) => setPlan({ ...plan, amount: e.target.value.replace(/[^\d,.]/g, "") })} /></label>
+            <label className="text-xs text-neutral-500">Data<input type="date" className={inp} value={plan.c.date} onChange={(e) => setPlan({ ...plan, c: { ...plan.c, date: e.target.value } })} /></label>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs text-neutral-500">Cliente<select className={inp} value={plan.clientId ?? ""} onChange={(e) => setPlan({ ...plan, clientId: e.target.value ? Number(e.target.value) : null })}><option value="">{plan.c.who.name || "Cliente avulso"}</option>{clients.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+            <label className="text-xs text-neutral-500">Pagamento<select className={inp} value={plan.c.paid ? plan.c.method : "pendente"} onChange={(e) => setPlan({ ...plan, c: { ...plan.c, paid: e.target.value !== "pendente", method: e.target.value === "pendente" ? plan.c.method : e.target.value } })}>{["pix", "dinheiro", "cartao", "transferencia"].map((m) => <option key={m} value={m}>Recebido · {paymentLabels[m] ?? m}</option>)}<option value="pendente">A receber (fiado)</option></select></label>
+          </div>
+          <p className="text-base font-semibold">{n > 1 ? `${n} × ${brl(unit)} = ` : ""}{brl(unit * n)}</p>
+          <Confirm busy={busy} label={n > 1 ? `Lançar ${n} serviços` : "Lançar serviço"} onConfirm={confirm} onCancel={reset} />
+        </Card>; })()}
 
         {plan?.kind === "expense" && <Card icon={<CircleDollarSign className="size-4" />} title={plan.c.pending ? "Lançar conta a pagar" : "Lançar despesa"}>
           <label className="block text-xs text-neutral-500">Descrição<input className="mt-1 block h-10 w-full rounded-md border bg-white px-2 text-sm text-neutral-900" value={plan.c.description} onChange={(e) => setPlan({ ...plan, c: { ...plan.c, description: e.target.value } })} /></label>

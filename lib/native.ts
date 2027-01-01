@@ -53,19 +53,23 @@ export function nativeBiometry(title = "Desbloquear a MS"): Promise<boolean> {
 
 /** Faz o microfone do assistente funcionar dentro do app: imita o reconhecimento de voz do Chrome usando o do Android. */
 export function installNativeSpeech() {
-  const b = nativeApp(); const w = window as W;
-  if (!b || w.webkitSpeechRecognition || w.SpeechRecognition) return;
+  const b = nativeApp(); const w = window as W & { __msVozNativa?: boolean };
+  // No WebView do Android o reconhecimento do Chrome até existe, mas não funciona: usa sempre o do app.
+  if (!b || w.__msVozNativa) return;
+  w.__msVozNativa = true; w.SpeechRecognition = undefined;
   hub();
   type Result = { isFinal: boolean; 0: { transcript: string } };
   class NativeRecognition {
     lang = "pt-BR"; continuous = false; interimResults = true;
     onresult: ((e: { resultIndex: number; results: ArrayLike<Result> }) => void) | null = null;
     onend: (() => void) | null = null; onerror: ((e: { error: string }) => void) | null = null;
-    private id = "";
+    private id = ""; private heard = false;
     start() {
-      if (this.id) throw new Error("já ouvindo");
+      // Como no Chrome do Android: depois de ouvir a frase e ficar em silêncio, encerra (o assistente entende o pedido).
+      if (this.id || this.heard) throw new Error("já ouvindo");
       const id = this.id = nextId();
       waiting.set(id, (d) => {
+        if (d.type === "final" && String(d.text ?? "").trim()) this.heard = true;
         if (d.type === "partial" || d.type === "final") this.onresult?.({ resultIndex: 0, results: [{ isFinal: d.type === "final", 0: { transcript: String(d.text ?? "") } }] });
         else if (d.type === "error") this.onerror?.({ error: String(d.error ?? "aborted") });
         else if (d.type === "end") { waiting.delete(id); this.id = ""; this.onend?.(); }

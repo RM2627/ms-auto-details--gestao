@@ -159,3 +159,17 @@ test("cliente + carro + placa falados juntos (placa fora do formato vai como foi
   assert.deepEqual(cmd("Moacir Hilux"), { kind: "client_find", who: { name: "Moacir", plate: "", phone: "" }, carText: "Hilux" });
   assert.equal(cmd("cadastra o cliente Wagner, Classic vermelho placa a b c um dois três quatro").who.plate, "ABC1234");
 });
+
+test("assistente: lançar serviço feito (carros lavados)", () => {
+  const d = new Date("2027-01-01T12:00:00-03:00");
+  const a = parseCommand("Lança 3 lavagens simples de 50 reais de ontem", d);
+  assert.equal(a.kind, "sale"); assert.equal(a.count, 3); assert.equal(a.service, "Lavagem simples"); assert.equal(a.unitCents, 5000); assert.equal(a.date, "2026-12-31"); assert.equal(a.paid, true);
+  const b = parseCommand("lavei dois carros hoje, 75 cada no pix", d);
+  assert.equal(b.kind, "sale"); assert.equal(b.count, 2); assert.equal(b.unitCents, 7500); assert.equal(b.date, "2027-01-01");
+  const c = parseCommand("lança uma lavagem completa do Wagner de 75 ontem fiado", d);
+  assert.equal(c.kind, "sale"); assert.equal(c.who.name, "Wagner"); assert.equal(c.paid, false); assert.equal(c.service, "Lavagem completa");
+  const t = parseCommand("registra 4 lavagens de 200 reais no total ontem", d);
+  assert.equal(t.unitCents, 5000);
+  assert.equal(parseCommand("recebi 80 do João no pix", d).kind, "payment_in");
+  assert.equal(parseCommand("gastei 45 de shampoo", d).kind, "expense");
+});

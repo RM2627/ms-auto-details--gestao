@@ -165,8 +165,12 @@ test("Evolução: veículos, fluxos de aprovação, agenda, OS, vistoria e finan
     assert.equal((await query("financial", { month: "2026-12" })).spent_cents, 12345);
     overview = await read("overview", { today: "2026-12-05", month: "2026-12" });
     assert.equal(overview.payable_cents, 0);
-    assert.ok(overview.top_services.some((s) => s.name === "Higienização interna"));
-    const report = await read("report", { start: "2026-12-01", end: "2027-01-01" });
+    // os serviços do teste são lançados com a data de hoje: o ranking olha o mês atual
+    const now = new Date(Date.now() - 3 * 3600_000).toISOString();
+    const current = await read("overview", { today: now.slice(0, 10), month: now.slice(0, 7) });
+    assert.ok(current.top_services.some((s) => s.name === "Higienização interna"));
+    const tomorrow = new Date(Date.now() + 21 * 3600_000).toISOString().slice(0, 10);
+    const report = await read("report", { start: "2026-12-01", end: tomorrow > "2027-01-01" ? tomorrow : "2027-01-01" });
     assert.equal(report.expenses_cents, 12345);
     assert.equal(report.completed_count, 1);
   });

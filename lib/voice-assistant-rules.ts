@@ -24,6 +24,7 @@ export type Command =
   | { kind: "schedule_cancel"; who: Who; date: string }
   | { kind: "schedule_confirm"; who: Who; date: string }
   | { kind: "payment_in"; who: Who; amountCents: number | null; method: string }
+  | { kind: "sale"; who: Who; count: number; service: string; unitCents: number | null; date: string; dateLabel: string; method: string; paid: boolean }
   | { kind: "expense"; description: string; category: string; amountCents: number; method: string; pending: boolean; date: string }
   | { kind: "bill_paid"; description: string; method: string }
   | { kind: "pix"; who: Who; amountCents: number | null; quoteId: number | null }
@@ -211,6 +212,35 @@ function withAccents(text: string, original: string) {
 }
 
 /** Lê a fala e devolve um pedido. Quando não parece nenhum comando, é orçamento (se tiver serviço) ou "não entendi". */
+const countWords: Record<string, number> = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, quinze: 15, vinte: 20 };
+const saleThings = "lavagens?|carros?|servicos?|polimentos?|higienizac(?:ao|oes)|cristalizac(?:ao|oes)|vitrificac(?:ao|oes)|motos?|sofas?|colchoes?|colchao|detalhadas?|completas?";
+/** "lança 3 lavagens simples de 50 reais de ontem" → serviço feito (uma receita por carro). */
+export function parseSale(transcript: string, today = new Date()): Extract<Command, { kind: "sale" }> {
+  const text = normalizeSpeech(transcript);
+  const cm = text.match(new RegExp(`\\b(\\d{1,2}|${Object.keys(countWords).join("|")})\\s+(?:${saleThings})\\b`));
+  const count = cm ? Math.min(30, Math.max(1, /^\d+$/.test(cm[1]) ? Number(cm[1]) : countWords[cm[1]])) : 1;
+  const when = spokenDate(text, today) ?? { date: iso(today), label: "hoje" };
+  const rest = text.replace(cm?.[0] ?? "\u0000", " ").replace(/\bdia \d{1,2}\b/g, " ");
+  let money = spokenMoney(rest);
+  if (!money) { const n = rest.match(/\b(\d{2,5}(?:\.\d{1,2})?)\b/); if (n) money = Math.round(Number(n[1]) * 100); }
+  if (money && count > 1 && /\b(total|no total|ao todo|tudo)\b/.test(text) && !/\b(cada|cada um|por carro|cada carro)\b/.test(text)) money = Math.round(money / count);
+  const paid = !/\b(fiado|a receber|vai pagar|nao pagou|nao pagaram|ainda nao (pagou|pagaram)|paga depois|pagar depois|pendente|deve|devendo)\b/.test(text);
+  const service = text
+    .replace(/\b(lanca|lancar|lance|lancei|lanco|registra|registrar|registre|registrei|bota|coloca|fiz|fizemos|lavei|lavamos|fechei|mais)\b/g, " ")
+    .replace(/\b(no|na|pro|pra|para o|para a) (caixa|sistema|financeiro)\b/g, " ")
+    .replace(/\b(de|a|por|com|valor|cada|um|por carro|total|ao todo|foi|todas?|todos?|os|as|o|a|e|que|eu|no|na|em)\b/g, " ")
+    .replace(/\b\d+(?:\.\d+)?\s*(reais|real|conto|contos|pila)?\b/g, " ")
+    .replace(/\b(hoje|ontem|anteontem|amanha|dia|segunda|terca|quarta|quinta|sexta|sabado|domingo|feira|passad[oa])\b/g, " ")
+    .replace(/\b(pix|dinheiro|cartao|credito|debito|especie|transferencia|fiado|receber|pagou|pago|pagos|recebido|recebidos|pendente|carros?)\b/g, " ")
+    .replace(new RegExp(`\\b(${Object.keys(countWords).join("|")})\\b`, "g"), " ")
+    .replace(/\b(do|da|dos|das) [a-z]+.*$/, " ")
+    .replace(/\s+/g, " ").trim()
+    .replace(/\b(lavagens)\b/, "lavagem").replace(/\b(servicos)\b/, "servico").replace(/\b(simples|completas|detalhadas|externas)\b/, (w) => w.replace(/s$/, "").replace(/^simple$/, "simples"));
+  const name = withAccents(service || "lavagem", transcript);
+  const whoText = (transcript.match(/\b(?:do|da|pro|pra|para o|para a)\s+([A-ZÁÉÍÓÚÂÊÔÃÕÇ][\wÀ-ú]+(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ][\wÀ-ú]+)?)/) ?? [])[1] ?? "";
+  return { kind: "sale", who: { name: whoText, plate: "", phone: "" }, count, service: name.charAt(0).toUpperCase() + name.slice(1), unitCents: money, date: when.date, dateLabel: when.label, method: spokenMethod(text) || "pix", paid };
+}
+
 export function parseCommand(transcript: string, today = new Date(), looksLikeQuote: (text: string) => boolean = () => false): Command {
   const text = normalizeSpeech(transcript);
   const tokens = text.split(" ").filter(Boolean);
@@ -269,6 +299,11 @@ export function parseCommand(transcript: string, today = new Date(), looksLikeQu
     const product = after.split(" ").filter(Boolean).slice(0, 3).join(" ").replace(/ (no|na|por|pix|dinheiro|cartao|paguei|que|e|custou|foi|deu|de \d).*$/, "").replace(/ \d.*$/, "");
     const cost = spokenMoney(text.replace(qty[0], " ")) ?? 0;
     return { kind: "stock_in", product, quantity: Math.round(quantity), unit, costCents: cost, method: method || "pix" };
+  }
+
+  // serviço feito: "lança 3 lavagens simples de 50 de ontem", "lavei 2 carros hoje, 75 cada no pix"
+  if (has(/\b(lanca|lancar|lance|lancei|lanco|registra|registrar|registre|registrei|fiz|fizemos|lavei|lavamos)\b/) && has(new RegExp(`\\b(${saleThings}|lavagem|servico|higienizacao|polimento|simples)\\b`)) && !has(/\b(despesa|gastei|gasto|conta de|paguei|comprei|orcamento|agenda|agendar)\b/)) {
+    return parseSale(transcript, today);
   }
 
   // dinheiro que entrou
@@ -441,6 +476,7 @@ export const intents: { id: string; label: string; group: string }[] = [
   { id: "schedule_cancel", label: "Cancelar horário", group: "Agenda" },
   { id: "schedule_confirm", label: "Confirmar horário", group: "Agenda" },
   { id: "agenda", label: "Ver a agenda do dia", group: "Agenda" },
+  { id: "sale", label: "Lançar serviço feito (carros lavados)", group: "Dinheiro" },
   { id: "payment_in", label: "Recebi um pagamento", group: "Dinheiro" },
   { id: "expense", label: "Lançar despesa (já paga)", group: "Dinheiro" },
   { id: "expense_pending", label: "Lançar conta a pagar", group: "Dinheiro" },
@@ -493,6 +529,7 @@ export function parseAs(intent: string, transcript: string, today = new Date()):
     case "schedule_cancel": return { kind: "schedule_cancel", who, date: when?.date ?? "" };
     case "schedule_confirm": return { kind: "schedule_confirm", who, date: when?.date ?? "" };
     case "agenda": { const d = when ?? { date: iso(today), label: "hoje" }; return { kind: "agenda", date: d.date, label: d.label }; }
+    case "sale": return parseSale(transcript, today);
     case "payment_in": return { kind: "payment_in", who: whoOf(transcript.replace(/\b(pix|dinheiro|cart[aã]o|reais|real)\b/gi, " ")), amountCents: amount, method };
     case "expense": case "expense_pending": return amount ? { kind: "expense", description: withAccents(expenseDescription(text), transcript), category: expenseCategory(text), amountCents: amount, method, pending: kind === "expense_pending", date: kind === "expense_pending" && when ? when.date : iso(today) } : { kind: "unknown", text: transcript };
     case "bill_paid": return { kind: "bill_paid", description: withAccents(expenseDescription(text), transcript), method };

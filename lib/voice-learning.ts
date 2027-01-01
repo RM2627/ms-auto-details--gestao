@@ -24,6 +24,7 @@ export const seedExamples: Example[] = ([
   ["schedule_cancel", "cancela o horario do wagner"], ["schedule_cancel", "o joao nao vem mais"], ["schedule_cancel", "desmarca a maria"], ["schedule_cancel", "o cliente desistiu do horario"],
   ["schedule_confirm", "o moacir confirmou"], ["schedule_confirm", "confirma o horario da maria"], ["schedule_confirm", "o cliente disse que vem"],
   ["agenda", "o que eu tenho amanha"], ["agenda", "quem vem hoje"], ["agenda", "como ta a agenda de sabado"], ["agenda", "tem horario livre sexta"], ["agenda", "quais os carros de hoje"],
+  ["sale", "lanca 3 lavagens simples de 50 de ontem"], ["sale", "lavei dois carros hoje 75 cada"], ["sale", "registra uma lavagem completa de 75"], ["sale", "fiz uma higienizacao hoje de 250"], ["sale", "bota no caixa duas lavagens de ontem"],
   ["payment_in", "recebi 80 do joao no pix"], ["payment_in", "o moacir pagou"], ["payment_in", "caiu um pix de 75"], ["payment_in", "a maria acertou o servico"], ["payment_in", "o cliente pagou em dinheiro"],
   ["expense", "gastei 45 de shampoo"], ["expense", "comprei uma mangueira"], ["expense", "paguei 120 de energia"], ["expense", "abasteci a moto 30 reais"], ["expense", "comprei produto"],
   ["expense_pending", "conta de agua vence dia 10"], ["expense_pending", "tenho um boleto pra pagar"], ["expense_pending", "lanca uma conta a pagar"],
